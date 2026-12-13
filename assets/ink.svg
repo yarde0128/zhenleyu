@@ -1,0 +1,7 @@
+<svg viewBox="0 0 440 96" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="r"><stop stop-color="#730f0a" stop-opacity=".3"/><stop offset=".18" stop-color="#a71912"/><stop offset=".48" stop-color="#c6291e"/><stop offset=".82" stop-color="#a9180e"/><stop offset="1" stop-color="#841407" stop-opacity=".3"/></linearGradient>
+<filter id="w"><feTurbulence baseFrequency=".12 .48" numOctaves="4" result="r"/><feDisplacementMap in="SourceGraphic" in2="r" scale="9" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<g fill="url(#r)" filter="url(#w)">
+<path d="M30 8L200 6 164 10 379 6 318 9 418 12 383 18 432 21 384 25 421 28 398 32 434 33 415 37 411 42 426 46 413 51 430 54 414 60 424 65 385 72 408 77 368 77 401 81 290 84 347 87 185 87 228 90 33 86 69 82 17 83 37 78 11 76 37 71 5 70 33 64 13 62 22 57 9 54 19 49 5 46 21 41 8 37 29 34 14 28 46 24 7 23 47 18 15 14 84 12z"/>
+<path d="M14 10L200 2 72 9zM4 90L283 84 164 91zM318 8L428 4 387 10zM312 86L420 87 296 90z"/>
+</g></svg>

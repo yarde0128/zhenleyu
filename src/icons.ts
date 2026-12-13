@@ -1,0 +1,35 @@
+const paths: Record<string, string> = {
+  sound: 'M3 9h4l5-5v16l-5-5H3z M15.5 8a6 6 0 0 1 0 8 M18.5 5a10 10 0 0 1 0 14',
+  mute: 'M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6',
+  settings:
+    'M9 4l1-2h4l1 2 2 1 2-.5 2.5 3.7-1.5 2v3.6l1.5 2-2.5 3.7-2-.5-2 1-1 2h-4l-1-2-2-1-2 .5-2.5-3.7 1.5-2v-3.6L2.5 8 5 4.5l2 .5z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  book: 'M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15 M5 9h4m-4 4h4m6-4h4m-4 4h4',
+  scroll:
+    'M6 3h14a2 2 0 0 1 2 2v3h-4m0-2a3 3 0 0 1 2-3 M18 6v13a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3v-2h12v2a3 3 0 0 0 2 3 M5 16V5a2 2 0 0 1 2-2m2 5h5m-5 4h4',
+  back: 'M20 12H4m8-8-8 8 8 8',
+  close: 'M5 5l14 14M19 5 5 19',
+  pause: 'M8 5v14m8-14v14',
+  coin: 'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M9 9h6v6H9z',
+  heart: 'M12 21 4 13C-3 5 7 0 12 7 17 0 27 5 20 13z',
+  eye: 'M1 12Q12-2 23 12 12 26 1 12z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v3m0 14v3',
+  blade: 'M7 14 18 3l4-1-1 4-11 11M5 12l7 7m-4-3-6 6',
+  fire: 'M12 2Q20 8 16 12l4-3c6 16-21 18-15 2 3 3 3 3 4 2Q7 9 12 2z M10 21q-2-3 2-6 4 4 2 6',
+  water: 'M12 2C10 7 4 10 4 15c0 10 16 10 16 0 0-5-6-8-8-13zM8 15q0 3 3 3',
+  doll: 'M16 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M9 10 2 8v5l6 1-2 7 6-3 6 3-2-7 6-1V8l-7 2M11 6h2',
+  tag: 'M12 2 5 6v15h14V6zM10 9h4l-4 4h4l-2 4',
+  bolt: 'M13 1 4 14h7l-1 9 10-14h-8z',
+  heal: 'M8 3h8v4l-1 1q10 9 0 13H9Q-1 17 9 8L8 7zM8 7h8m-4 5v6m-3-3h6',
+  bell: 'M5 15V9a7 7 0 1 1 14 0v6l2 3H3zM10 21h4m-5-6h6',
+  shield: 'M12 2 3 6q0 13 9 16 9-3 9-16z M7 12l4 4 6-7',
+  lock: 'M5 10h14v12H5z M8 10V7a4 4 0 0 1 8 0v3m-4 5v2',
+  unlock: 'M5 10h14v12H5z M8 10V7a4 4 0 0 1 8-1m-4 9v2',
+  roll: 'M21 9a9 9 0 0 0-16-3L3 9m0-6v6h6m-6 6a9 9 0 0 0 16 3l2-3m0 6v-6h-6',
+  dash: 'M2 10l10-7-3 6h6l-9 9 2-6H2zM12 20l9-11m-3 11 4-5',
+  moon: 'M21 15Q14 25 5 18-3 8 10 2 5 17 21 15zM18 2v8m-4-4h8',
+  calm: 'M2 12 12 2l10 10-10 10zM8 10h8m-8 4h8m-4-7v10',
+  check: 'M4 12l5 5L21 5',
+  expand: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  home: 'M2 11 12 2l10 9m-17-2v12h14V9M10 21v-7h4v7',
+}
+export const icon = (id: string) =>
+  `<svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="${id === 'pause' ? 3 : 1.65}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[id]}"/></svg>`

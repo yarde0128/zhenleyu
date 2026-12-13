@@ -1,0 +1,280 @@
+"""Run with Python Playwright and a local Chromium against npm run dev or the standalone file."""
+
+import sys, shutil
+from playwright.sync_api import sync_playwright
+
+url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:3000/"
+with sync_playwright() as p:
+    b = p.chromium.launch(
+        executable_path=shutil.which("chromium"),
+        args=["--no-sandbox", "--disable-dev-shm-usage"],
+    )
+    page = b.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_default_timeout(3500)
+    # replace only the game's frame clock, run each simulated frame at 10fps (60 physics steps per second)
+    page.add_init_script("""let seed=103; Math.random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+ const realRAF=window.requestAnimationFrame.bind(window)
+ window.requestAnimationFrame=cb=>{
+  if((cb+"").includes("requestAnimationFrame(")&&!(cb+"").includes("playwright")) {window.gameStep=cb;return 1}
+  return realRAF(cb)
+ }
+ // Read the drawn player and bus stop positions in arena coordinates.
+ const arc=CanvasRenderingContext2D.prototype.arc
+ CanvasRenderingContext2D.prototype.arc=function(x,y,r,...rest){
+   if(this.canvas.id==="world"){
+     if(r===72)window.ring={x,y}
+     if(r===21)window.actor={x,y:y-10}
+   }
+   return arc.call(this,x,y,r,...rest)
+ }
+ window.now=0
+ window.advance=n=>{if(!window.now)window.now=performance.now()+100;for(let i=0;i<n;i++){window.now+=100;window.gameStep(window.now)}}""")
+    page.goto(url, wait_until="networkidle")
+
+    def click(a):
+        page.locator('[data-a="' + a + '"]').last.tap()
+
+    def advance(n):
+        page.evaluate("advance(" + str(n) + ")")
+
+    def snap(n):
+        page.wait_for_timeout(140)
+        page.screenshot(path="/tmp/" + n + ".png")
+
+    def scene(s):
+        page.locator('#stage[data-scene="' + s + '"]').wait_for()
+
+    def text(s):
+        return page.locator(s).inner_text()
+
+    click("book")
+    click("book1")
+    snap("book")
+    click("close")
+    click("settings")
+    click("toggle:shake")
+    click("close")
+    click("new")
+    for width, height in [(320, 568), (375, 667), (390, 844)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for tab in ["file1", "file0"]:
+            click(tab)
+            assert page.locator('[data-a="select"]').evaluate(
+                "e=>e.getBoundingClientRect().bottom<=innerHeight"
+            ), (width, tab)
+    click("select")
+    click("role1")
+    click("start")
+    scene("play")
+    advance(16)
+    c = page.context.new_cdp_session(page)
+
+    def touch(kind, pts):
+        c.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": "touch" + kind,
+                "touchPoints": [
+                    {"x": x, "y": y, "id": i + 1} for i, (x, y) in enumerate(pts)
+                ],
+            },
+        )
+
+    touch("Start", [(84, 680)])
+    touch("Move", [(120, 680)])
+    advance(7)
+    touch("Start", [(120, 680), (332, 755)])
+    advance(2)
+    assert text("#dash em")
+    snap("multi")
+    touch("End", [])
+    click("pause")
+    timer = text("#timer")
+    advance(12)
+    assert text("#timer") == timer
+    click("build")
+    snap("inventory")
+    click("close")
+    click("close")
+    page.keyboard.down("w")
+    advance(40)
+    snap("edge")
+    page.keyboard.up("w")
+    page.locator("#skill").tap()
+    advance(2)
+    snap("skill")
+    advance(420)
+    print("After wave 1", text("#app")[:200], errors)
+    scene("shop")
+    for width, height in [(390, 844), (320, 568), (844, 390), (430, 932)]:
+        page.set_viewport_size({"width": width, "height": height})
+        snap("shop" + str(width))
+        print(width, page.evaluate("document.querySelector('main').scrollHeight"))
+    click("lock1")
+    click("info0")
+    snap("info")
+    click("buy0")
+    click("slot2")
+    snap("equip")
+    click("equip:2:3")
+    click("refresh")
+    saved = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert saved["offers"][1]["locked"] and saved["gear"][2] == 3 and saved["store"]
+    page.reload(wait_until="networkidle")
+    snap("resume")
+    click("resume")
+    scene("shop")
+    click("next")
+    scene("play")
+    advance(15)
+    page.reload(wait_until="networkidle")
+    click("resume")
+    scene("play")
+    advance(3)
+    assert "第二波" in text(".time")
+    page.reload(wait_until="networkidle")
+
+    def load(**d):
+        page.evaluate(
+            's=>localStorage.setItem("zy1:run",JSON.stringify(s))', dict(saved, **d)
+        )
+        click("resume")
+        scene("play")
+
+    load(wave=2, store=False, hp=94, items=[0, 5, 4, 8, 2, 0, 0, 0, 2])
+    advance(700)
+    scene("shop")
+    snap("paper")
+    assert "人皮纸" in text(".panel")
+    page.reload(wait_until="networkidle")
+    click("resume")
+    click("sign0")
+    data = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert data["decisions"] == [0]
+    click("next")
+    scene("play")
+    advance(8)
+    page.reload(wait_until="networkidle")
+    load(
+        wave=5,
+        store=False,
+        decisions=[0],
+        gear=[2, 3, 4, 5],
+        owned=[2, 3, 4, 5],
+        rev=85,
+        hp=94,
+        items=[0, 3, 2, 3, 1, 0, 0, 0, 1],
+    )
+    advance(46)
+    snap("boss")
+    page.locator("#skill").tap()
+    advance(6)
+    snap("magic")
+    for i in range(370):
+        advance(1)
+        if "黄金关押" in text("#hint"):
+            break
+        if page.locator(".result").count():
+            break
+    advance(8)
+    snap("seal")
+    advance(50)
+    scene("shop")
+    snap("handover")
+    assert "借声鬼已关押" in text(".panel")
+    chapter_end = page.evaluate("localStorage['zy1:run']")
+    page.reload(wait_until="networkidle")
+    click("resume")
+    click("transfer")
+    scene("shop")
+    click("next")
+    scene("play")
+    advance(65)
+    snap("terminal")
+    assert "第六波" in text(".time")
+    assert page.evaluate("JSON.parse(localStorage['zy1:run']).gear") == [2, 3, 4, 5]
+    page.evaluate('s=>localStorage.setItem("zy1:run",s)', chapter_end)
+    page.reload(wait_until="networkidle")
+    click("resume")
+    click("short")
+    scene("result")
+    assert "旧街结案" in text(".result")
+    click("title")
+    click("new")
+    click("file1")
+    click("select")
+    click("role3")
+    click("start")
+    scene("play")
+    assert "第六波" in text(".time") and "死机" in text(".status")
+    page.reload(wait_until="networkidle")
+    page.evaluate(
+        's=>localStorage.setItem("zy1:run",JSON.stringify(s))',
+        dict(saved, wave=7, store=True, decisions=[-1], owned=[2, 3, 10, 11]),
+    )
+    click("resume")
+    assert "没有签字" in text(".transcript")
+    click("decline")
+    scene("shop")
+    click("slot2")
+    click("equip:2:11")
+    click("slot1")
+    click("equip:1:10")
+    data = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert data["gear"][1:3] == [10, 11] and data["decisions"] == [-1, -1]
+    page.reload(wait_until="networkidle")
+    load(
+        wave=10,
+        store=False,
+        gear=[2, 3, 4, 5],
+        owned=[2, 3, 4, 5],
+        rev=85,
+        hp=94,
+        items=[0, 12, 8, 18, 1, 0, 0, 0, 1],
+        decisions=[0, -1],
+    )
+    # Drive using keyboard events, chasing the same marker shown to the player.
+    for i in range(110):
+        page.evaluate("""()=>{
+    for(let n=0;n<5;n++){
+      advance(1)
+      const follow=document.querySelector('#hint.gate') && window.ring && window.actor
+      const x=follow?ring.x-actor.x:0, y=follow?ring.y-actor.y:0
+      for (const [code,on] of Object.entries({KeyW:y<-27,KeyS:y>27,KeyA:x<-27,KeyD:x>27})){
+         document.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}))
+      }
+    }
+  }""")
+        if i == 13:
+            snap("gate")
+        if i == 26:
+            snap("lane")
+        if page.locator(".result").count():
+            break
+    snap("result")
+    print("After last wave", text("#app")[:200], errors)
+    scene("result")
+    assert "关押成功" in text(".result") and "第八个人" in text(".result")
+    click("title")
+    click("book")
+    assert "结案报告　2 / 3" in text(".panel")
+    click("close")
+    click("new")
+    click("select")
+    click("role0")
+    click("start")
+    scene("play")
+    page.reload(wait_until="networkidle")
+    load(wave=5, store=False, hp=1)
+    advance(800)
+    scene("result")
+    assert "行动中断" in text(".result")
+    click("retry")
+    scene("play")
+    assert "第一波" in text(".time")
+    print("Browser checks complete", errors)
+    assert not errors
