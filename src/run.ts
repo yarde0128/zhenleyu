@@ -1,8 +1,48 @@
+import { type Skills, type Talent } from './talents.ts'
 import { heroes, supplies, partCount, pairs } from './data.ts'
 export type Offer = { id: number; locked: boolean; sold: boolean }
 export class Run {
   transfer = false
-  version = 2
+  version = 3
+  skills: Skills = {}
+  level = 1
+  progress = 0
+  treatments = 0
+  wards = 0
+  drained = 0
+  rank(id: Talent) {
+    return this.skills[id] ?? 0
+  }
+  get need() {
+    return Math.min(90, 12 + (this.level - 1) * 10)
+  }
+  get ready() {
+    return this.progress >= this.need
+  }
+  get treatmentCost() {
+    return supplies[0].price + (this.wave - 1) * 5 + 20 * this.treatments
+  }
+  get wardCost() {
+    return 28 + (this.wave - 1) * 4
+  }
+  service(type: 'heal' | 'ward') {
+    const heal = type === 'heal'
+    const fee = heal ? this.treatmentCost : this.wardCost
+    if (
+      !this.store ||
+      this.prompt ||
+      this.transfer ||
+      this.gold < fee ||
+      (heal ? this.hp >= this.max : this.wards >= 2)
+    )
+      return false
+    this.gold -= fee
+    if (heal) {
+      this.treatments++
+      this.heal(40)
+    } else this.wards++
+    return true
+  }
   arrival = 1
   decisions: number[] = []
   get signed() {
@@ -32,6 +72,9 @@ export class Run {
       for (const o of r.offers) if (o.id >= 6) o.id += partCount - 6
       if (r.wave > 2) r.decisions = [-1]
     }
+    r.items = supplies.map((_, i) => r.items[i] ?? 0)
+    // Old kills stay in the report, but never flood a resumed run with missed upgrades.
+    r.version = 3
     return r
   }
   hero = 0
@@ -59,7 +102,7 @@ export class Run {
       this.decisions = [-1]
       this.owned.push(this.base.gear + 1)
       this.gear[this.gear.indexOf(-1)] = this.base.gear + 1
-      this.items = [0, 3, 2, 1, 1, 1, 0, 0, 1]
+      this.items.splice(0, 9, 0, 3, 2, 1, 1, 1, 0, 0, 1)
       this.hp = this.max
       this.gold = 65
     }
@@ -68,25 +111,50 @@ export class Run {
     return heroes[this.hero]
   }
   get max() {
-    return this.base.hp + 25 * (this.items[5] - this.count(1))
+    return this.base.hp + 16 * this.rank('heart') + 25 * (this.items[5] - this.count(1))
   }
   get armor() {
-    return (this.gear[0] === 4 ? 10 : 0) + this.items[4] * 6 + (this.gear[3] === 11 ? 8 : 0)
+    return (
+      this.items[19] * 14 +
+      this.rank('plate') * 4 +
+      (this.gear[0] === 4 ? 10 : 0) +
+      this.items[4] * 6 +
+      (this.gear[3] === 11 ? 8 : 0)
+    )
   }
   get speed() {
-    return this.base.speed * (1 + 0.08 * this.items[7])
+    return (
+      this.base.speed *
+      (1 - 0.12 * this.items[19]) *
+      (1 + 0.08 * this.items[7] + this.rank('stride') * 0.09)
+    )
   }
   get interval() {
-    return this.base.interval / (1 + 0.18 * this.items[2] + this.count(1) * 0.25)
+    return (
+      this.base.interval /
+      (1 - 0.15 * this.items[18]) /
+      (1 + 0.15 * this.rank('haste') + 0.18 * this.items[2] + this.count(1) * 0.25)
+    )
+  }
+  get savings() {
+    return Math.min(6, Math.floor(this.gold / 50)) * 0.05 * this.items[15]
   }
   get attack() {
-    return this.base.attack * (1 + 0.18 * this.items[1] + this.count(1) * 0.25)
+    return (
+      this.base.attack *
+      (1 +
+        0.35 * this.items[17] +
+        0.12 * this.rank('force') +
+        this.savings +
+        0.18 * this.items[1] +
+        this.count(1) * 0.25)
+    )
   }
   get crit() {
-    return 0.09 + 0.12 * this.items[8]
+    return 0.09 * this.rank('focus') + 0.09 + 0.12 * this.items[8]
   }
   get radius() {
-    return this.gear[0] === 0 ? 154 : 114
+    return (this.gear[0] === 0 ? 154 : 114) + 20 * this.rank('reach')
   }
   has(i: number) {
     return this.gear.includes(i)
@@ -108,17 +176,21 @@ export class Run {
     this.total += n
   }
   get cost() {
-    return 6 + this.rerolls * 3
+    return 12 + 2 * (this.wave - 1) + this.rerolls * 7
   }
   price(id: number) {
     return id < partCount
-      ? 35
-      : Math.round(supplies[id - partCount].price * (1 + 0.34 * (this.wave - 1)))
+      ? 58 + 12 * (this.wave - 1)
+      : id === partCount
+        ? this.treatmentCost
+        : Math.round(supplies[id - partCount].price * (1 + 0.19 * (this.wave - 1)))
   }
   shop() {
     this.store = true
     this.rerolls = 0
-    this.heal(this.wave === 5 ? this.max : 25)
+    this.treatments = 0
+    this.wards = 0
+    if (this.wave === 5) this.heal(this.max)
     this.rev = Math.max(0, this.rev - 16)
     this.roll()
   }
@@ -127,7 +199,9 @@ export class Run {
     const pool = (n: number, start: number) =>
       Array.from({ length: n }, (_, i) => i + start).filter((x) => !list.some((o) => o?.id === x))
     const parts = pool(partCount, 0).filter((x) => !this.owned.includes(x)),
-      other = pool(supplies.length, partCount)
+      other = pool(supplies.length - 1, partCount + 1).filter(
+        (id) => !supplies[id - partCount].penalty || (this.wave >= 3 && !this.items[id - partCount]),
+      )
     // Most visits include the counterpart of a collected piece.
     if (this.wave > 1 && Math.random() < 0.75) {
       const j = parts.findIndex((x) => this.owned.includes(x ^ 1))
@@ -149,15 +223,24 @@ export class Run {
     this.offers = list as Offer[]
   }
   refresh() {
-    if (this.gold < this.cost || this.offers.every((o) => o.locked)) return false
+    if (
+      !this.store ||
+      this.prompt ||
+      this.transfer ||
+      this.gold < this.cost ||
+      this.offers.every((o) => o.locked)
+    )
+      return false
     this.gold -= this.cost
     this.rerolls++
     this.roll()
     return true
   }
   buy(n: number) {
+    if (!this.store || this.prompt || this.transfer || !this.offers[n]) return false
     const o = this.offers[n],
       id = o.id
+    if (supplies[id - partCount]?.penalty && this.items[id - partCount]) return false
     if (o.sold || this.gold < this.price(id) || (id === partCount && this.hp >= this.max)) return false
     o.sold = true
     o.locked = false
@@ -168,7 +251,10 @@ export class Run {
       if (empty >= 0) this.gear[empty] = id
     } else {
       if (id !== partCount) this.items[id - partCount]++
-      if (id === partCount) this.heal(40)
+      if (id === partCount) {
+        this.treatments++
+        this.heal(40)
+      }
       if (id === partCount + 5) this.heal(25)
     }
     return true

@@ -20,6 +20,6 @@ html = html.replace(
   (_, path) => '<style>' + inline(read(path)) + '</style>',
 )
 writeFileSync(
-  'ZhenYeLu-v2.html',
+  'ZhenYeLu-v3.html',
   html + '\n<!-- Ma Shan Zheng\n' + readFileSync('OFL.txt', 'utf8') + '\n-->',
 )

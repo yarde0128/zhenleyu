@@ -238,6 +238,44 @@ function effect(f: Fx, w: World) {
       c.strokeText(f.text, x, y - 38 * u)
       c.fillText(f.text, x, y - 38 * u)
       break
+    case 'arc': {
+      c.translate(x, y - 10)
+      c.rotate(a)
+      c.beginPath()
+      c.moveTo(0, 0)
+      for (let j = 1; j < 9; j++)
+        c.lineTo((j * r) / 9, Math.sin(j * 4.75 + x + y) * Math.min(10, r * 0.1))
+      c.lineTo(r, 0)
+      c.lineJoin = 'bevel'
+      for (const [width, ink] of [
+        [10, '#3895ff45'],
+        [4, color],
+        [1.6, '#f4fffe'],
+      ] as const) {
+        c.lineWidth = width * k
+        c.strokeStyle = ink
+        c.stroke()
+      }
+      break
+    }
+    case 'frost': {
+      c.translate(x, y)
+      c.fillStyle = '#66dfff3d'
+      c.strokeStyle = '#b7f9ffba'
+      const size = r * (1 - k ** 4)
+      for (let i = 0; i < 12; i++) {
+        c.rotate(pi / 6)
+        c.beginPath()
+        c.moveTo(size * 0.25, 0)
+        c.lineTo(size * 0.72, -12)
+        c.lineTo(size * (i % 2 ? 0.85 : 1), 0)
+        c.lineTo(size * 0.72, 12)
+        c.closePath()
+        c.fill()
+        c.stroke()
+      }
+      break
+    }
     case 'beam':
       ray(x, y, a, r, color + '5a', k * 32)
       ray(x, y, a, r, color, k * 12)
@@ -463,6 +501,28 @@ export function draw(w: World, shake: boolean) {
             r.base.color,
             0.86 * swing,
           )
+      }
+    }
+    if (w.seals) {
+      circle(p.x, p.y, 84, '#fac26050', 1)
+      for (let i = 0; i < w.seals; i++) {
+        const at = w.talisman(i)
+        light(at.x, at.y, 28, gold, 0.8)
+        c.save()
+        c.translate(at.x, at.y)
+        c.rotate(t * 3.1 + (tau * i) / w.seals)
+        c.fillStyle = gold
+        c.fillRect(-6, -12, 12, 24)
+        c.strokeStyle = '#ac2911'
+        c.lineWidth = 2
+        c.beginPath()
+        c.moveTo(-4, -7)
+        c.lineTo(3, -7)
+        c.lineTo(-3, 2)
+        c.lineTo(3, 2)
+        c.lineTo(0, 8)
+        c.stroke()
+        c.restore()
       }
     }
     for (let i = 0; i < w.friends; i++) {

@@ -7,6 +7,13 @@ export function play(role, mode = 1, verbose = false, second = false) {
   for (let wave = run.wave; wave <= 10; wave++) {
     const w = new World(run)
     for (let i = 0; i < 5700 && !w.over; i++) {
+      if (w.upgrading) {
+        const picks = w.options()
+        const preferred = run.hp < run.max * 0.45 ? ['heart', 'fang'] : []
+        const index = picks.findIndex((k) => preferred.includes(k))
+        w.choose(index >= 0 ? index : 0)
+        continue
+      }
       let a = w.time * 0.7
       const b = w.boss
       if (b)
@@ -38,14 +45,26 @@ export function play(role, mode = 1, verbose = false, second = false) {
         w.action('dash', x, y)
       w.step(1 / 60, x, y)
     }
-    const record = [wave, Math.ceil(run.hp), run.kills, run.gold, Math.floor(w.time), w.reason]
+    const record = [
+      wave,
+      Math.ceil(run.hp),
+      run.kills,
+      run.gold,
+      run.level,
+      Math.floor(w.time),
+      w.reason,
+    ]
     log.push(record)
     if (!w.won) break
     wins++
     if (wave === 10) break
     if (wave === 5) run.shop()
     if (run.prompt) run.accept(-1)
-    for (const n of [0, 2, 3, 1]) run.buy(n)
+    if (run.hp < run.max * 0.55) run.service('heal')
+    if (run.owned.length < 4) run.buy(0)
+    for (const n of [2, 3]) run.buy(n)
+    if (run.hp < run.max * 0.8) run.service('heal')
+    if (run.gold > 100) run.service('ward')
     run.next()
   }
   if (verbose) console.log(log)

@@ -41,8 +41,20 @@ with sync_playwright() as p:
     def advance(n):
         page.evaluate("advance(" + str(n) + ")")
 
+    def battle(n):
+        # Use the same visible cards as a touch player, auto-picking the first where no specific choice is needed.
+        page.evaluate(
+            """n=>{
+          for(let i=0;i<n;i++){
+            advance(1)
+            document.querySelector('[data-a="pick0"]')?.click()
+          }
+        }""",
+            n,
+        )
+
     def snap(n):
-        page.wait_for_timeout(140)
+        page.wait_for_timeout(300)
         page.screenshot(path="/tmp/" + n + ".png")
 
     def scene(s):
@@ -107,13 +119,54 @@ with sync_playwright() as p:
     page.locator("#skill").tap()
     advance(2)
     snap("skill")
-    advance(420)
+    advance(180)
+    assert page.locator(".talent").count() == 3
+    timer = text("#timer")
+    cash = text("#cash")
+    hand = text(".draw")
+    advance(20)
+    page.keyboard.press("Escape")
+    assert text("#timer") == timer and text(".draw") == hand
+    snap("level3")
+    click("redraw")
+    newhand = text(".draw")
+    assert hand != newhand
+    click("build")
+    click("close")
+    assert text(".draw") == newhand
+    page.reload(wait_until="networkidle")
+    click("resume")
+    scene("play")
+    assert text(".draw") == newhand and text("#timer") == timer
+    assert not page.locator('[data-a="redraw"]').count()
+    click("pick0")
+    assert text("#cash") == cash and text("#lv") == "Lv.2"
+    page.reload(wait_until="networkidle")
+    click("resume")
+    scene("play")
+    assert text("#lv") == "Lv.2" and text("#timer") == timer
+    battle(540)
     print("After wave 1", text("#app")[:200], errors)
     scene("shop")
     for width, height in [(390, 844), (320, 568), (844, 390), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         snap("shop" + str(width))
         print(width, page.evaluate("document.querySelector('main').scrollHeight"))
+    # Separate store fixture for healing, ward limit, refreshed prices and save boundaries.
+    original = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert original["level"] >= 2 and original["skills"]
+    click("leave")
+    page.evaluate(
+        's=>localStorage.setItem("zy1:run",JSON.stringify(s))',
+        dict(original, gold=400, hp=15),
+    )
+    click("resume")
+    click("heal")
+    click("ward")
+    click("ward")
+    click("ward")
+    after = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert after["hp"] == 55 and after["gold"] == 312 and after["wards"] == 2
     click("lock1")
     click("info0")
     snap("info")
@@ -146,7 +199,7 @@ with sync_playwright() as p:
         scene("play")
 
     load(wave=2, store=False, hp=94, items=[0, 5, 4, 8, 2, 0, 0, 0, 2])
-    advance(700)
+    battle(700)
     scene("shop")
     snap("paper")
     assert "人皮纸" in text(".panel")
@@ -169,20 +222,20 @@ with sync_playwright() as p:
         hp=94,
         items=[0, 3, 2, 3, 1, 0, 0, 0, 1],
     )
-    advance(46)
+    battle(46)
     snap("boss")
     page.locator("#skill").tap()
-    advance(6)
+    battle(6)
     snap("magic")
     for i in range(370):
-        advance(1)
+        battle(1)
         if "黄金关押" in text("#hint"):
             break
         if page.locator(".result").count():
             break
     advance(8)
     snap("seal")
-    advance(50)
+    battle(50)
     scene("shop")
     snap("handover")
     assert "借声鬼已关押" in text(".panel")
@@ -193,7 +246,7 @@ with sync_playwright() as p:
     scene("shop")
     click("next")
     scene("play")
-    advance(65)
+    battle(65)
     snap("terminal")
     assert "第六波" in text(".time")
     assert page.evaluate("JSON.parse(localStorage['zy1:run']).gear") == [2, 3, 4, 5]
@@ -242,6 +295,7 @@ with sync_playwright() as p:
         page.evaluate("""()=>{
     for(let n=0;n<5;n++){
       advance(1)
+      document.querySelector('[data-a="pick0"]')?.click()
       const follow=document.querySelector('#hint.gate') && window.ring && window.actor
       const x=follow?ring.x-actor.x:0, y=follow?ring.y-actor.y:0
       for (const [code,on] of Object.entries({KeyW:y<-27,KeyS:y>27,KeyA:x<-27,KeyD:x>27})){
@@ -269,8 +323,16 @@ with sync_playwright() as p:
     click("start")
     scene("play")
     page.reload(wait_until="networkidle")
-    load(wave=5, store=False, hp=1)
-    advance(800)
+    load(
+        wave=5,
+        store=False,
+        hp=1,
+        wards=0,
+        skills={},
+        gear=[2, -1, -1, -1],
+        items=[0] * 17,
+    )
+    battle(1100)
     scene("result")
     assert "行动中断" in text(".result")
     click("retry")

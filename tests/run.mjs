@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { Run } from '../src/run.ts'
 import { World } from '../src/world.ts'
+import { keys, recipes, draft, entry } from '../src/talents.ts'
+import { supplies, partCount } from '../src/data.ts'
 import { play } from './balance.mjs'
 
 let seed = 78
@@ -15,7 +17,7 @@ for (const role of [0, 1]) {
   assert(!r.buy(0))
   assert(r.pair(role))
   assert(!r.locked)
-  assert.equal(r.gold, 90)
+  assert.equal(r.gold, 67)
   const old = r.offers[1]
   old.locked = true
   r.refresh()
@@ -26,7 +28,7 @@ for (const role of [0, 1]) {
   assert.equal(r.gear.filter((i) => i >= 0).length, 2)
   const loaded = Object.assign(new Run(), JSON.parse(JSON.stringify(r)))
   assert(loaded.pair(role))
-  assert.equal(loaded.gold, 84)
+  assert.equal(loaded.gold, 55)
   loaded.wave = 4
   const w = new World(loaded)
   assert.equal(loaded.rev, 85)
@@ -86,7 +88,7 @@ for (let slot = 0; slot < 4; slot++)
   delete r.version
   r.offers = [5, 6, 11, 14].map((id) => ({ id, locked: true, sold: false }))
   const restored = Run.restore(JSON.parse(JSON.stringify(r)))
-  assert.equal(restored.version, 2)
+  assert.equal(restored.version, 3)
   assert.deepEqual(restored.decisions, [-1])
   assert.deepEqual(
     restored.offers.map((o) => o.id),
@@ -156,6 +158,144 @@ for (let slot = 0; slot < 4; slot++)
   timeout.step(1 / 60, 0, 0)
   assert(timeout.over && !timeout.won && timeout.reason.includes('验票'))
 }
+
+{
+  const r = new Run(2),
+    w = new World(r)
+  for (let i = 0; i < 11; i++) w.deal(w.spawn(0), 1e4, '#fff')
+  assert(!w.upgrading)
+  for (let i = 0; i < 25; i++) w.deal(w.spawn(1), 1e4, '#fff')
+  assert(w.upgrading)
+  const first = w.options()
+  assert.equal(new Set(first).size, 3)
+  const hp = r.hp,
+    gold = r.gold
+  w.step(1 / 60, 1, 0)
+  w.action('dash', 1, 0)
+  assert.deepEqual([r.hp, r.gold, w.time, w.p.x], [hp, gold, 0, 0])
+  assert(!w.choose(3))
+  assert(w.redraw() && !w.redraw())
+  assert(!first.some((k) => w.options().includes(k)))
+  const saved = JSON.parse(JSON.stringify(w.snapshot()))
+  const loaded = new World(r)
+  loaded.restore(saved)
+  assert.deepEqual(loaded.options(), w.options())
+  assert(!loaded.redraw())
+  assert(loaded.choose(1))
+  assert(!loaded.choose(1))
+  assert(loaded.upgrading)
+  assert.equal(loaded.options().length, 3)
+  assert(loaded.choose(0))
+  assert.equal(r.level, 3)
+  assert.equal(r.progress, 2)
+  assert.equal(r.need, 32)
+  assert.equal(r.gold, gold)
+  assert(loaded.iframes > 0 && !loaded.upgrading)
+  r.level = 19
+  assert.equal(r.need, 90)
+}
+for (let hero = 0; hero < 4; hero++) {
+  const skills = {}
+  for (let level = 1; level < 48; level++) {
+    const first = draft(hero, skills, level)
+    const second = draft(hero, skills, level, first)
+    assert.equal(new Set([...first, ...second]).size, 6)
+    for (const id of [...first, ...second]) {
+      const t = entry(id)
+      assert((skills[id] || 0) < t.limit)
+      assert(t.hero === undefined || (hero === t.hero && level >= 3))
+      assert(!t.needs || t.needs.every((x) => skills[x]))
+    }
+    if (level === 3) assert(first.some((k) => entry(k).hero === hero))
+    const pick = first[0]
+    skills[pick] = (skills[pick] || 0) + 1
+  }
+}
+for (const recipe of recipes) {
+  const skills = Object.fromEntries(recipe.needs.map((k) => [k, 1]))
+  const hand = draft(1, skills, 4)
+  assert(hand.includes(recipe.id))
+}
+{
+  const r = new Run(1)
+  r.gold = 500
+  r.hp = 10
+  assert(!r.service('heal'))
+  r.shop()
+  assert.equal(r.hp, 10)
+  assert.equal(r.price(0), 58)
+  assert.equal(r.cost, 12)
+  assert.equal(r.treatmentCost, 32)
+  assert(r.service('heal'))
+  assert.equal(r.hp, 50)
+  assert.equal(r.treatmentCost, 52)
+  assert(r.service('heal') && r.service('heal'))
+  assert(!r.service('heal') && r.hp === r.max)
+  assert(r.service('ward') && r.service('ward') && !r.service('ward'))
+  assert.equal(r.gold, 500 - 32 - 52 - 72 - 56)
+  r.next()
+  const w = new World(r)
+  assert.equal(w.shields, 2)
+  r.shop()
+  assert.equal(r.wards, 0)
+  assert.equal(r.treatmentCost, 37)
+  assert.equal(r.price(0), 70)
+  assert.equal(r.cost, 14)
+  r.gold = 0
+  r.hp = 1
+  assert(!r.service('ward') && !r.service('heal') && !r.buy(0) && !r.refresh())
+  assert.equal(r.hp, 1)
+  const old = Run.restore({ ...r, version: 2, items: [0, 3, 2, 1, 1, 1, 0, 0, 1], kills: 300 })
+  assert.equal(old.version, 3)
+  assert.equal(old.items.length, supplies.length)
+  assert.equal(old.items[2], 2)
+  assert(!old.ready)
+  assert(Number.isFinite(old.attack + old.max))
+}
+{
+  const r = new Run()
+  r.wave = 10
+  const w = new World(r)
+  w.shoot(w.p, w.boss, 10, w.boss)
+  w.shots[0].hits.add(44)
+  const save = JSON.parse(JSON.stringify(w.snapshot()))
+  const resume = new World(r)
+  resume.restore(save)
+  assert.equal(resume.boss, resume.enemies[0])
+  assert.equal(resume.shots[0].target, resume.boss)
+  assert(resume.shots[0].hits.has(44))
+}
+for (const hero of [0, 1, 2, 3]) {
+  const r = new Run(hero)
+  r.gold = 5000
+  r.shop()
+  for (let id = 1; id < supplies.length; id++) {
+    r.offers = [{ id: id + partCount, locked: false, sold: false }]
+    assert(r.buy(0))
+    assert.equal(r.items[id], 1)
+  }
+  r.next()
+  const w = new World(r)
+  for (const k of keys) if (entry(k).hero == null || entry(k).hero === hero) r.skills[k] = 1
+  for (let i = 0; i < 800; i++) {
+    if (w.upgrading) {
+      w.options()
+      w.choose(0)
+    }
+    if (i % 120 === 0) {
+      w.action('skill')
+      w.action('dash', 1, 0)
+    }
+    w.step(1 / 60, 0, 1)
+    assert(
+      Number.isFinite(
+        w.damage + r.hp + r.max + r.speed + r.interval + r.crit + w.skillMax + w.dashMax + w.friends,
+      ),
+    )
+  }
+  assert(w.friends >= 3 && w.seals === 4)
+  assert(r.kills > 5)
+}
 for (const role of [0, 1, 2, 3]) {
   const r = new Run(role)
   r.shop()
@@ -168,4 +308,50 @@ for (const role of [0, 1, 2, 3]) {
   console.log('Direct to chapter 2:', short)
   assert(short.includes(5))
 }
-console.log('Passed shop, save, gear, combat, seal, and full run checks')
+
+// All four special shop trade-offs are shown only from wave three, and can only be bought once.
+{
+  const r = new Run()
+  r.gold = 9000
+  r.shop()
+  for (let i = 0; i < 60; i++) {
+    r.roll()
+    assert(r.offers.every((o) => !supplies[o.id - partCount]?.penalty && o.id !== partCount))
+  }
+  r.wave = 3
+  for (let i = 17; i <= 20; i++) {
+    const offer = { id: i + partCount, sold: false, locked: false }
+    r.offers = [{ ...offer }]
+    assert(r.buy(0))
+    r.offers = [{ ...offer }]
+    assert(!r.buy(0))
+  }
+  for (let i = 0; i < 50; i++) {
+    r.roll()
+    assert(r.offers.every((o) => o.id < partCount + 17))
+  }
+  r.next()
+  const w = new World(r)
+  assert.equal(w.friends, 3)
+  assert.equal(r.armor, 14)
+  assert.equal(w.skillMax, r.base.cd * 0.7)
+  assert.equal(r.attack, r.base.attack * 1.35)
+  assert.equal(r.speed, r.base.speed * 0.88)
+  assert.equal(r.interval, r.base.interval / 0.85)
+}
+{
+  const r = new Run()
+  const w = new World(r)
+  r.progress = 11
+  w.left = 0.001
+  w.deal(w.enemies[0], 1000, '#fff')
+  assert(w.upgrading)
+  w.options()
+  w.choose(0)
+  w.step(1 / 60, 0, 0)
+  assert(w.won && r.store && r.level === 2)
+  r.next()
+  const second = new World(r)
+  assert(!second.rerolled && r.level === 2)
+}
+console.log('Passed level-up, shop, save, gear, combat, seal, and full run checks')

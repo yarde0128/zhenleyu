@@ -74,6 +74,10 @@ class Soundscape {
     this.last[id] = t
     const v = 0.94 + 0.12 * Math.random()
     switch (id) {
+      case 'level':
+        for (const [i, f] of [392, 587, 784, 1175].entries())
+          this.tone(f, 0.94, 0.12, 'sine', f, i * 0.072)
+        break
       case 'bus':
         this.tone(523, 0.75, 0.22, 'sine')
         this.tone(392, 1, 0.23, 'sine', 392, 0.31)

@@ -214,17 +214,31 @@ export const pairs = [
   { name: '死信退回', effect: '两名纸人常驻，每秒向近敌寄出一封双倍伤害的鬼信。' },
   { name: '影随手至', effect: '每 3 秒鬼手压制身边的敌人，鬼影从中汲取 4 点生命。' },
 ]
-export const supplies = [
-  { name: '急救包', icon: 'heal', info: '立即恢复 40 生命', price: 16 },
-  { name: '染血照片', icon: 'tag', info: '伤害 +18%', price: 26 },
-  { name: '鬼铃', icon: 'bell', info: '攻速 +18%', price: 24 },
-  { name: '红鬼烛', icon: 'fire', info: '每波获得 2 层护盾', price: 32 },
-  { name: '黄金背心', icon: 'shield', info: '护甲 +6', price: 22 },
-  { name: '替死娃娃', icon: 'heart', info: '生命上限与当前生命 +25', price: 23 },
-  { name: '白鬼烛', icon: 'fire', info: '鬼群 +20%，黄金 +35%', price: 16 },
-  { name: '鬼钱', icon: 'coin', info: '拾取范围 +65%，移速 +8%', price: 18 },
-  { name: '染血骰子', icon: 'bolt', info: '暴击率 +12%', price: 24 },
+// Item IDs 0–8 retain the old order for saved runs. The first item is sold at the counter.
+export const supplies: { name: string; art: number; info: string; price: number; penalty?: string }[] = [
+  { name: '急救包', art: 6, info: '立即恢复 40 生命', price: 32 },
+  { name: '染血照片', art: 0, info: '伤害 +18%', price: 62 },
+  { name: '鬼铃', art: 2, info: '攻速 +18%', price: 58 },
+  { name: '红鬼烛', art: 8, info: '每波获得 2 层护盾', price: 78 },
+  { name: '黄金背心', art: 5, info: '护甲 +6', price: 54 },
+  { name: '替死娃娃', art: 12, info: '生命上限与当前生命 +25', price: 56 },
+  { name: '白鬼烛', art: 10, info: '鬼群 +20%，普通掉落额外金币概率 +35%', price: 46 },
+  { name: '鬼钱', art: 7, info: '拾取范围 +65%，移速 +8%', price: 44 },
+  { name: '染血骰子', art: 15, info: '暴击率 +12%', price: 54 },
+  { name: '鬼剪刀', art: 1, info: '普攻多穿透 1 个目标', price: 62 },
+  { name: '血月坠', art: 15, info: '暴击倍率 +0.5', price: 52 },
+  { name: '纸扎匠', art: 12, info: '纸人 +1，纸人伤害 +30%', price: 76 },
+  { name: '黑白遗照', art: 13, info: '对精英及首领伤害 +25%', price: 58 },
+  { name: '招魂幡', art: 10, info: '域内敌人多受 20% 伤害', price: 56 },
+  { name: '回魂香', art: 4, info: '每 8 秒回复 3 生命', price: 68 },
+  { name: '铜钱串', art: 7, info: '每存 50 金伤害 +5%，每串最高 +30%', price: 60 },
+  { name: '鬼皮鞋', art: 14, info: '瞬身冷却缩短 18%', price: 50 },
+  { name: '借命灯', art: 6, info: '伤害 +35%', penalty: '受到伤害 +20%', price: 72 },
+  { name: '迟钟', art: 2, info: '技能冷却缩短 30%', penalty: '攻速 −15%', price: 64 },
+  { name: '鬼寿衣', art: 5, info: '护甲 +14', penalty: '移速 −12%', price: 66 },
+  { name: '纸人契', art: 12, info: '常驻纸人 +3', penalty: '普攻伤害 −35%', price: 72 },
 ]
+export const pieceArt = [0, 1, 8, 9, 12, 5, 2, 11, 13, 10, 14, 3]
 export const waves = [
   '旧城来电',
   '人皮纸',
@@ -262,7 +276,7 @@ export const foes = [
   { name: '腐囊', hp: 55, v: 65, hit: 13, r: 17, size: 53, desc: '接近后自爆，在红圈合拢前逃出。' },
   {
     name: '借声鬼',
-    hp: 7600,
+    hp: 10600,
     v: 43,
     hit: 18,
     r: 24,
@@ -299,7 +313,7 @@ export const foes = [
   { name: '蒙面乘客', hp: 47, v: 73, hit: 11, r: 13, size: 54, desc: '成对投出鬼雾，侧移避开。' },
   {
     name: '报站鬼',
-    hp: 21200,
+    hp: 29000,
     v: 52,
     hit: 21,
     r: 26,

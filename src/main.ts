@@ -1,6 +1,8 @@
+import { keys as talentIds, talents, entry, category, recipes, tones, type Talent } from './talents.ts'
 import './style.css'
 import {
   partCount,
+  pieceArt,
   heroes,
   foes,
   pieces,
@@ -37,18 +39,30 @@ function toast(s: string) {
   el('toast').className = 'show'
   notify = window.setTimeout(() => (el('toast').className = ''), 1800)
 }
+let lastRun: string | null = null
 function get(key: string) {
   try {
-    return JSON.parse(localStorage.getItem('zy1:' + key) || 'null')
+    const raw = localStorage.getItem('zy1:' + key)
+    if (key === 'run') lastRun = raw
+    return JSON.parse(raw || 'null')
   } catch {
     return null
   }
 }
 function save(key: string, val: unknown) {
   try {
-    localStorage.setItem('zy1:' + key, JSON.stringify(val))
+    // Do not let a late blur event overwrite another tab's more recent save.
+    if (key === 'run' && localStorage.getItem('zy1:run') !== lastRun) {
+      toast('存档已更新，请从主界面继续')
+      return false
+    }
+    const raw = JSON.stringify(val)
+    localStorage.setItem('zy1:' + key, raw)
+    if (key === 'run') lastRun = raw
+    return true
   } catch {
     if (key === 'run') toast('无法写入本地存档')
+    return false
   }
 }
 const settings = get('settings') ?? { fx: true, music: true, shake: true, muted: false, swap: false }
@@ -77,8 +91,10 @@ const pad = (s: number) => ('0' + s).slice(-2)
 const clock = (n: number) => pad(Math.floor(n / 60)) + ':' + pad(Math.floor(n % 60))
 const portrait = (i: number) =>
   `<div class="portrait ${i >= 9 ? 'urban' : ''}" style="background-position:${(i % 3) * 50}% ${Math.floor((i % 9) / 3) * 50}%"></div>`
+const art = (n: number) =>
+  `<span class="relic" style="background-position:${((n % 4) * 100) / 3}% ${(Math.floor(n / 4) * 100) / 3}%"></span>`
 const badge = (i: number) =>
-  `<span class="badge" style="--t:${pieces[i]?.color ?? '#ecc889'}">${icon(pieces[i]?.icon ?? supplies[i - partCount].icon)}</span>`
+  `<span class="badge">${art(i < partCount ? pieceArt[i] : supplies[i - partCount].art)}</span>`
 const specks = Array.from(
   { length: 43 },
   (_, i) =>
@@ -106,7 +122,7 @@ function title() {
  ${primary(resume ? 'resume' : 'new', resume ? '继续游戏' : '开始游戏')}
  <div class="links">${resume ? btn('new', icon('roll') + '新游戏') : ''}${btn('guide', icon('scroll') + '玩法指引')}${btn('book', icon('book') + '总部档案')}</div>
  </div></div>
- <div class="version">V 0.2.0　·　非官方同人</div>`,
+ <div class="version">V 0.3.0　·　非官方同人</div>`,
   )
   apply()
 }
@@ -165,6 +181,11 @@ function closeModal() {
   overlay.innerHTML = ''
 }
 function back() {
+  if (modal === 'upgrade') return
+  if (modal === 'build' && scene === 'play' && world.upgrading) {
+    showCards()
+    return
+  }
   if (modal === 'paper' || modal === 'handover') return
   if (scene === 'play' && modal && modal !== 'pause') {
     pause()
@@ -198,7 +219,7 @@ function options() {
             'outline',
           )
         : '') +
-      `<p class="note">${settings.muted ? '当前已静音，开启音效或音乐后解除。' : '进度保存在当前浏览器，离开后可从本波起点继续。'}</p>`,
+      `<p class="note">${settings.muted ? '当前已静音，开启音效或音乐后解除。' : '进度保存在当前浏览器，暂停、升级或休整时自动存档。'}</p>`,
   )
 }
 function guide() {
@@ -206,9 +227,11 @@ function guide() {
     'guide',
     '玩法指引',
     `
- <h3>一 · 调查大昌市</h3><p>拖动${settings.swap ? '右' : '左'}侧屏幕移动，自动攻击最近敌人。共两章十波。普通波撑到倒计时结束，收集黄金购买补给。每次休整回复 25 点生命并降低 16 点复苏。第五波限时 75 秒，关押借声鬼后回满生命，可带着构筑继续调查或提前结案。</p>
+ <h3>一 · 调查大昌市</h3><p>拖动${settings.swap ? '右' : '左'}侧屏幕移动，自动攻击最近敌人。共两章十波。普通波撑到倒计时结束，收集黄金购买补给。每次休整降低 16 点复苏，受伤后可付费治疗。第五波限时 75 秒，关押借声鬼后回满生命，可带着构筑继续调查或提前结案。</p>
+ <h3>击溃升级</h3><p>击溃 12 只鬼奴触发首次升级。之后每级多需 10 只，上限 90 只。进度跨波保留。战斗暂停时从三项中免费选一项，每波可以免费换一批。达到 3 级后，下一次升级会出现本角色的专属能力。集齐两项指定能力，后续升级可选融合技。键盘可按 1、2、3 选择。</p>
+ <h3>总部补给</h3><p>急救包一次恢复 40 生命，同场再次治疗多花 20 金。护身符每次提供下一波 1 层护盾，每场限购 2 次。商品价格随波次上涨，锁定可保留商品，不能锁定价格。点商品查看详情，刷新只更换未锁定商品。第三波起可能出现红框禁物，每种本局限购一次，红字是代价。</p>
  <h3>二 · 瞬身与技能</h3><p>沿移动方向瞬身，短暂无敌。贴近敌人或在红圈爆发前瞬身可触发反击，返还部分冷却。技能会增加 11 点复苏。听到第三次叩门，立刻离开红圈！</p>
- <h3>三 · 复苏与压制</h3><p>复苏随时间、受伤和施术上涨。30% 起增伤并减速敌人，70% 起伤害 +110%、暴击 +25%，受到的伤害也增加 30%。达到 100% 将震荡全场、当前生命减半，复苏回到 40%。点按「压制」降低 35 点，短暂停攻。</p>
+ <h3>三 · 复苏与压制</h3><p>复苏随时间、受伤和施术上涨。30% 起增伤并减速敌人，70% 起伤害 +110%、暴击 +25%，受到的伤害也增加 30%。普攻暴击率超出 100% 的部分转为暴击倍率。复苏达到 100% 将震荡全场、当前生命减半，复苏回到 40%。点按「压制」降低 35 点，短暂停攻。</p>
  <h3>四 · 拼图与死机</h3><p>补给时点按「域、攻、影、核」切换装备。成对拼图带来共鸣，第四波起会让厉鬼死机，复苏锁定至 85%，稳定增伤 85%，免受复苏惩罚。失去组合将解除死机。</p>
  <h3>五 · 人皮纸</h3><p>第二波和第七波过后可以选一笔交易。签名后代价立即生效，无法反悔。是否签过字会影响最终的调查报告。</p>
  <h3>六 · 灵异公交</h3><p>第二章响起提示音时，沿青色箭头走入亮圈，留到倒计时结束。成功验票可回复 7 点生命并获得 12 黄金。红色车道出现时上下移动躲避。第十波限时 90 秒，须在这波验票两次，才能彻底压制报站鬼。验票失败会有下一次机会。</p>
@@ -222,6 +245,10 @@ const pairList = () =>
         `<p><b>${p.name}</b> · ${pieces[i * 2].name} + ${pieces[i * 2 + 1].name}<br>${p.effect}</p>`,
     )
     .join('')
+function itemEffect(i: number) {
+  const item = supplies[i]
+  return item.info + (item.penalty ? '<span class="penalty">' + item.penalty + '</span>' : '')
+}
 const details = (i: number) =>
   `<div class="detail-title">${badge(i)}<h3>${pieces[i].name}</h3></div>` +
   pieces[i].effects.map((s, k) => `<p><b>${slots[k]}</b>　${s}</p>`).join('') +
@@ -283,17 +310,82 @@ function book(tab = 0) {
       ' 次<br>累计击溃　' +
       stats.kills +
       ' 只</p>',
+    '<h3>灵异升级 · ' +
+      talentIds.length +
+      ' 项</h3>' +
+      talentIds
+        .map(
+          (k) =>
+            `<details><summary>${art(entry(k).art)}${entry(k).name}<small style="color:${tones[category(k)]}">${category(k)}</small></summary><p>${entry(k).info}<br>${connection(k)}</p></details>`,
+        )
+        .join('') +
+      '<h3>总部道具</h3>' +
+      supplies
+        .map(
+          (item, i) =>
+            `<details><summary>${art(item.art)}${item.name}</summary><p>${itemEffect(i)} · 起价 ${item.price} 金</p></details>`,
+        )
+        .join(''),
   ][tab]
   dialog(
     'book',
     '总部档案',
-    `<div class="tabs">${['案卷', '拼图', '鬼怪', '共鸣'].map((s, i) => btn('book' + i, s, tab === i ? 'active' : '')).join('')}</div>${body}`,
+    `<div class="tabs">${['案卷', '拼图', '鬼怪', '共鸣', '升级'].map((s, i) => btn('book' + i, s, tab === i ? 'active' : '')).join('')}</div>${body}`,
   )
 }
 function ability(a: Command, s: string, id: string, key: string) {
   return `<button class="ability ${a}" id="${a}" data-cmd="${a}" aria-label="${s}"><i></i>${icon(id)}<em></em><span>${s}</span><small>${key}</small></button>`
 }
-async function start() {
+function connection(k: Talent, r?: Run) {
+  const t = entry(k)
+  if (t.hero != null) return heroes[t.hero].name + ' · ' + heroes[t.hero].skill + '进阶'
+  const pair = recipes.find((p) => p.needs.includes(k) || p.id === k)
+  if (!pair) return ''
+  if (t.needs) return pair.needs.map((x) => talents[x].name).join(' ＋ ') + (r ? ' · 已集齐' : '')
+  if (r?.skills[pair.id]) return '已融合 · ' + talents[pair.id].name
+  const mate = pair.needs.find((x) => x !== k)!
+  return (r?.skills[mate] ? '已持有 ' : '搭配 ') + talents[mate].name + ' → ' + talents[pair.id].name
+}
+function showCards() {
+  const r = run,
+    w = world
+  resetInput()
+  modal = 'upgrade'
+  app.inert = true
+  const choices = w.options()
+  overlay.innerHTML = `<section class="ascend" role="dialog" aria-modal="true" aria-label="灵异升级">
+    <header>${decor('灵异升级')}<div>等级 <b>${r.level} → ${r.level + 1}</b>　·　免费选取一项</div></header>
+    <div class="draw">${choices
+      .map((k, i) => {
+        const t = entry(k),
+          tag = category(k),
+          count = r.rank(k),
+          link = connection(k, r)
+        return btn(
+          'pick' + i,
+          `${art(t.art)}<span class="power"><strong>${t.name}<small>${tag}${count ? ' · ' + (count + 1) + '层' : ''}</small></strong><span>${t.info}</span>${link ? '<em>' + link + '</em>' : ''}</span><kbd>${i + 1}</kbd>`,
+          'talent ' + tag,
+        )
+      })
+      .join('')}</div>
+    <footer>${btn('build', icon('scroll') + '当前构筑', 'mini')}${w.rerolled ? '<span>本波已换</span>' : btn('redraw', icon('roll') + '换一批 · 1/1', 'mini')}</footer>
+    </section>`
+  checkpoint()
+}
+function pick(n: number) {
+  if (modal !== 'upgrade' || !world.choose(n)) return
+  audio.sound('buy')
+  hud()
+  if (world.upgrading) showCards()
+  else {
+    closeModal()
+    checkpoint()
+  }
+}
+function checkpoint() {
+  if (scene === 'play' && !world.over) return save('run', { ...run, battle: world.snapshot() })
+}
+async function start(battle?: ReturnType<World['snapshot']>) {
   if (selectionBusy) return
   selectionBusy = true
   try {
@@ -305,16 +397,17 @@ async function start() {
     selectionBusy = false
   }
   world = new World(run)
+  if (battle) world.restore(battle)
   world.sound = audio.sound
-  save('run', run)
+  if (!battle) save('run', run)
   sceneTo(
     'play',
     `<div class="hud">
  <div class="hudtop">
  <div class="status"><div class="vital">${icon('heart')}<div><i id="hp"></i><b id="hpVal"></b></div></div>
- <div class="vital rev">${icon('eye')}<div><i id="rev"></i><b id="revVal"></b></div></div><span id="shields"></span></div>
+ <div class="vital rev">${icon('eye')}<div><i id="rev"></i><b id="revVal"></b></div></div><div class="xp"><b id="lv"></b><div><i id="growth"></i><span id="quota"></span></div></div></div>
  <div class="time"><span>第${chapter[run.wave - 1]}波</span><b id="timer"></b></div>
- <div class="cash">${icon('coin')}<b id="cash"></b></div>
+ <div class="cash">${icon('coin')}<b id="cash"></b><span id="shields"></span></div>
  ${round('pause', '暂停', 'pause')}</div>
  ${world.boss ? '<div class="boss"><span>' + foes[world.boss.kind].name + (run.wave === 10 ? ' · <b id="check"></b>' : '') + '</span><div><i id="boss"></i></div></div>' : ''}
  <div id="hint"></div>
@@ -322,28 +415,33 @@ async function start() {
  <div class="actions">${ability('calm', '压制', 'calm', 'Q')}${ability('skill', run.base.skill, run.base.icon, 'E')}${ability('dash', '瞬身', 'dash', '空格')}</div>
  </div>`,
   )
-  world.say(
-    run.wave === 1
-      ? (settings.swap ? '右' : '左') + '侧拖动移动 · 自动攻击'
-      : run.wave === 10
-        ? '验票两次后，关押报站鬼'
-        : run.wave === 5
-          ? '第三声敲门 · 离开红圈'
-          : run.wave === 6
-            ? '车灯亮起时，请在青圈内等候'
-            : (run.locked ? '厉鬼死机 · ' : '') + waves[run.wave - 1],
-    2.8,
-  )
+  if (!battle)
+    world.say(
+      run.wave === 1
+        ? (settings.swap ? '右' : '左') + '侧拖动移动 · 自动攻击'
+        : run.wave === 10
+          ? '验票两次后，关押报站鬼'
+          : run.wave === 5
+            ? '第三声敲门 · 离开红圈'
+            : run.wave === 6
+              ? '车灯亮起时，请在青圈内等候'
+              : (run.locked ? '厉鬼死机 · ' : '') + waves[run.wave - 1],
+      2.8,
+    )
   audio.sound('bell')
   resize()
   draw(world, settings.shake)
   hud()
+  if (world.upgrading) showCards()
 }
 function hud() {
   const w = world,
     r = run
   el('timer').textContent = clock(Math.ceil(Math.max(0, w.left)))
   el('cash').textContent = '' + r.gold
+  el('lv').textContent = 'Lv.' + r.level
+  el('growth').style.width = Math.min(100, (100 * r.progress) / r.need) + '%'
+  el('quota').textContent = r.progress + ' / ' + r.need
   el('hp').style.width = (100 * r.hp) / r.max + '%'
   el('hpVal').textContent = Math.ceil(r.hp) + ' / ' + r.max
   el('rev').style.width = r.rev + '%'
@@ -361,9 +459,11 @@ function hud() {
         ? w.text
         : w.time < 7 && w.time > 3 && r.wave === 1
           ? '右侧技能可点按 · 瞬身躲开红圈'.replace('右', settings.swap ? '左' : '右')
-          : r.rev >= 90 && !r.locked
-            ? '即将失控 · 可压制'
-            : ''
+          : r.wave === 1 && r.level === 1 && w.time >= 7 && w.time < 10
+            ? '击溃 12 只鬼奴 · 免费三选一'
+            : r.rev >= 90 && !r.locked
+              ? '即将失控 · 可压制'
+              : ''
   for (const k of ['dash', 'skill', 'calm'] as const) {
     const b = el(k),
       cd = w.cd[k],
@@ -379,11 +479,12 @@ function hud() {
 }
 function pause() {
   if (scene !== 'play' || world.over) return
+  const saved = checkpoint()
   dialog(
     'pause',
     '行动暂停',
     `<p class="center">第${chapter[run.wave - 1]}波 · ${waves[run.wave - 1]}　已击溃 ${run.kills}</p>
- ${primary('close', '继续战斗')}${btn('build', '当前构筑', 'outline')}${btn('guide', '玩法指引', 'outline')}${btn('settings', '游戏设置', 'outline')}${btn('leave', '返回主界面', 'plain')}<p class="note">返回后可从本波起点重新进入。</p>`,
+ ${primary('close', '继续战斗')}${btn('build', '当前构筑', 'outline')}${btn('guide', '玩法指引', 'outline')}${btn('settings', '游戏设置', 'outline')}${btn('leave', '返回主界面', 'plain')}<p class="note">${saved ? '进度已保存，返回后可继续当前战斗。' : '本次进度未能保存。'}</p>`,
   )
 }
 function inventory() {
@@ -391,7 +492,16 @@ function inventory() {
   dialog(
     'build',
     '当前构筑',
-    `<h3>${r.base.name} · ${r.base.role}</h3><p>生命 ${Math.ceil(r.hp)} / ${r.max}　护甲 ${r.armor}　移速 ${Math.floor(r.speed)}<br>基础攻击 ${Math.round(r.attack)}　攻速 ${(1 / r.interval).toFixed(1)} 次 / 秒　暴击 ${Math.round(r.crit * 100)}%</p>` +
+    `<h3>${r.base.name} · ${r.base.role}　Lv.${r.level}</h3><p>生命 ${Math.ceil(r.hp)} / ${r.max}　护甲 ${r.armor}　移速 ${Math.floor(r.speed)}<br>基础攻击 ${Math.round(r.attack)}　攻速 ${(1 / r.interval).toFixed(1)} 次 / 秒　基础暴击 ${Math.round(r.crit * 100)}%<br>鬼域半径 ${r.radius}　升级进度 ${r.progress} / ${r.need}${r.items[15] ? '　存金增伤 ' + Math.round(r.savings * 100) + '%' : ''}</p>` +
+      '<h3>本局升级</h3>' +
+      (talentIds
+        .filter((k) => r.skills[k])
+        .map(
+          (k) =>
+            `<div class="learned">${art(entry(k).art)}<p><b>${entry(k).name} × ${r.rank(k)}</b>　${category(k)}<br>${entry(k).info}</p></div>`,
+        )
+        .join('') || '<p>尚未升级</p>') +
+      '<h3>灵异拼图</h3>' +
       r.gear
         .map(
           (id, j) =>
@@ -406,7 +516,7 @@ function inventory() {
       '<h3>随身物品</h3>' +
       (r.items.some((n) => n)
         ? r.items
-            .map((n, i) => (n ? `<p>${supplies[i].name} × ${n}　${supplies[i].info}</p>` : ''))
+            .map((n, i) => (n ? `<p>${supplies[i].name} × ${n}　${itemEffect(i)}</p>` : ''))
             .join('')
         : '<p>暂无</p>'),
   )
@@ -442,8 +552,8 @@ function shop() {
         ? r.has(id ^ 1)
           ? '可共鸣 · ' + pairs[id >> 1].name
           : '搭配 ' + pieces[id ^ 1].name
-        : supplies[id - partCount].info
-      return `<article class="offer ${locked ? 'held' : ''} ${sold ? 'sold' : ''}">
+        : itemEffect(id - partCount)
+      return `<article class="offer ${supplies[id - partCount]?.penalty ? 'risk' : ''} ${locked ? 'held' : ''} ${sold ? 'sold' : ''}">
   ${btn('info' + i, badge(id) + `<strong>${data.name}</strong><span>${sub}</span>`, 'offerinfo')}
   ${sold ? '<span class="soldtag">已购</span>' : btn('lock' + i, icon(locked ? 'lock' : 'unlock'), 'hold', locked ? '解除锁定' : '锁定商品') + btn('buy' + i, '购买 ' + coin(r.price(id)), 'buy ' + (r.price(id) > r.gold ? 'poor' : ''))}</article>`
     })
@@ -461,11 +571,14 @@ function shop() {
     'shop',
     `<section class="page store">
  <div class="row"><h2>总部补给</h2>${btn('build', icon('scroll') + ' 构筑', 'mini')}${round('leave', '回到主界面', 'home')}</div>
- <div class="shopstats"><span>第${chapter[r.wave - 1]}波 · 休整</span><span>${icon('heart')}${Math.ceil(r.hp)} / ${r.max}</span>${coin(r.gold)}</div>
+ <div class="shopstats"><span>第${chapter[r.wave - 1]}波 · Lv.${r.level}</span><span>${icon('heart')}${Math.ceil(r.hp)} / ${r.max}</span>${coin(r.gold)}</div>
  <div class="comms"><b>${icon('sound')} 录音</b><span>${notes[r.wave - 1]}</span></div>
- <div class="row sub"><h3>物资</h3><small>锁定可留至下波</small>${btn('refresh', icon('roll') + ' 刷新 ' + coin(r.cost), 'mini')}</div>
+ <div class="services">
+ ${btn('heal', art(6) + '<span>急救包<b>' + (r.hp >= r.max ? '生命已满' : '回复 40 生命') + '</b></span>' + coin(r.treatmentCost), r.hp >= r.max ? 'full' : r.gold < r.treatmentCost ? 'poor' : '')}
+ ${btn('ward', art(10) + '<span>护身符<b>护盾 +1 · ' + r.wards + '/2</b></span>' + coin(r.wardCost), r.wards >= 2 ? 'full' : r.gold < r.wardCost ? 'poor' : '')}
+ </div><div class="row sub stock-head"><h3>物资</h3><small>锁定可留至下波</small>${btn('refresh', icon('roll') + ' 刷新 ' + coin(r.cost), 'mini')}</div>
  <div class="offers">${offers}</div>
- <div class="row sub"><h3>灵异拼图</h3><small>点按槽位装配或换位</small></div>
+ <div class="row sub gear-head"><h3>灵异拼图</h3><small>点按槽位装配或换位</small></div>
  <div class="slots">${board}</div>
  <div class="resonance">${r.bond.length ? (r.wave >= 3 ? '下波死机' : '已共鸣') + ' · ' + r.bond.map((i) => pairs[i].name).join(' / ') : '成对装备触发共鸣 · 第四波起厉鬼死机'}</div>
  ${primary('next', r.wave === 9 ? '关押报站鬼' : r.wave === 4 ? '关押借声鬼' : '进入第' + chapter[r.wave] + '波')}</section>`,
@@ -498,7 +611,9 @@ function info(n: number) {
   dialog(
     'info',
     i < partCount ? '灵异拼图' : '随身物品',
-    (i < partCount ? details(i) : `<h3>${s.name}</h3><p>${s.info}</p>`) +
+    (i < partCount
+      ? details(i)
+      : `<h3>${s.name}</h3><p>${itemEffect(i - partCount)}</p>${s.penalty ? '<p class="note">禁物 · 每局限购一次，代价持续至结案。</p>' : ''}`) +
       (o.sold ? '' : btn('buy' + n, '购买 ' + coin(run.price(i)), 'outline')),
   )
 }
@@ -537,7 +652,7 @@ function finish(short = false) {
  <h1>${won ? (short ? '旧街结案' : '关押成功') : '行动中断'}</h1>
  <p>${won ? debrief(r.signed.length > 0, short) : r.hp === 0 ? '倒在了「' + w.reason + '」之下' : w.reason}</p>
  <div class="report">${[
-   ['驭鬼者', r.base.name],
+   ['驭鬼者', r.base.name + ' · Lv.' + r.level],
    ['波次', r.wave + ' / ' + (short ? 5 : 10)],
    ['用时', clock(r.elapsed)],
    ['击溃', r.kills],
@@ -558,7 +673,23 @@ document.addEventListener('click', (e) => {
   if (!a || selectionBusy) return
   const n = Number(a.match(/\d+$/)?.[0] ?? 0)
   if (a !== 'sound') audio.sound('tap')
-  if (a === 'title' || a === 'leave') title()
+  if (a.startsWith('pick')) pick(n)
+  else if (a === 'redraw' && modal === 'upgrade') {
+    if (world.redraw()) showCards()
+  } else if (a === 'heal' || a === 'ward') {
+    if (run.service(a)) {
+      audio.sound('buy')
+      shop()
+      toast(a === 'heal' ? '已使用急救包' : '下波护盾 +1')
+    } else
+      toast(
+        a === 'heal' && run.hp >= run.max
+          ? '生命已满'
+          : a === 'ward' && run.wards >= 2
+            ? '本次已购满'
+            : '黄金不足',
+      )
+  } else if (a === 'title' || a === 'leave') title()
   else if (a === 'close') back()
   else if (a === 'guide') guide()
   else if (a === 'sound') {
@@ -602,14 +733,16 @@ document.addEventListener('click', (e) => {
   } else if (a === 'select') select()
   else if (a.startsWith('role')) role(n)
   else if (a === 'start' || a === 'retry') {
+    get('run')
     run = new Run(selection, route === 1)
     start()
   } else if (a === 'resume') {
-    run = Run.restore(get('run'))
+    const { battle, ...state } = get('run')
+    run = Run.restore(state)
     route = run.arrival === 6 ? 1 : 0
     selection = run.hero
     if (run.store) shop()
-    else start()
+    else start(battle)
   } else if (a === 'pause') pause()
   else if (a === 'build') inventory()
   else if (a === 'refresh') {
@@ -711,6 +844,10 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   })
 document.addEventListener('keydown', (e) => {
   audio.init()
+  if (modal === 'upgrade' && /^Digit[123]$/.test(e.code) && !e.repeat) {
+    pick(Number(e.code.slice(-1)) - 1)
+    return
+  }
   if (e.code === 'Escape' && !e.repeat) {
     back()
     return
@@ -746,7 +883,7 @@ function frame(now: number) {
     else {
       acc += dt * (world.perfect > 0 ? 0.56 : 1)
       const [x, y] = vec()
-      while (acc >= 1 / 60 && !world.over) {
+      while (acc >= 1 / 60 && !world.over && !world.upgrading) {
         world.step(1 / 60, x, y)
         acc -= 1 / 60
       }
@@ -756,11 +893,16 @@ function frame(now: number) {
       hud()
       ui = 0
     }
-    if (world.over) {
+    if (world.upgrading) {
+      acc = 0
+      hud()
+      audio.sound('level')
+      showCards()
+    } else if (world.over) {
       acc = 0
       finish()
     }
-  } else if (scene === 'play' && now % 200 < 18) draw(world, false)
+  }
   requestAnimationFrame(frame)
 }
 title()

@@ -1,3 +1,4 @@
+import { draft, talents, type Talent } from './talents.ts'
 import { Run } from './run.ts'
 import { foes, durations, gold, ice, cyan, red, violet } from './data.ts'
 export const edge = 510
@@ -24,6 +25,7 @@ export type Enemy = Point & {
   r: number
   face: number
   stopped: number
+  sigilAt: number
   wet: number
   burn: number
   mark: boolean
@@ -49,7 +51,8 @@ type Field = Point & {
   kind: 'fire' | 'water' | 'decoy' | 'danger' | 'ritual'
   power: number
 }
-type FxType = 'beam' | 'spark' | 'ring' | 'number' | 'slash' | 'ghost' | 'burst' | 'seal'
+type FxType =
+  'arc' | 'frost' | 'beam' | 'spark' | 'ring' | 'number' | 'slash' | 'ghost' | 'burst' | 'seal'
 export type Fx = Point & {
   kind: FxType
   t: number
@@ -77,6 +80,7 @@ export type Sound =
   | 'buy'
   | 'bus'
   | 'phone'
+  | 'level'
 export class World {
   run: Run
   p = { x: 0, y: 0 }
@@ -99,8 +103,46 @@ export class World {
   tickets = 0
   nextGate = 5
   nextLane = 10
+  rerolled = false
+  cards: Talent[] = []
+  thunderCD = 0
+  aftershock = 0
+  expressCD = 0
+  get upgrading() {
+    return this.run.ready && !this.over && (!this.closing || this.run.wave === 5)
+  }
+  options() {
+    if (!this.upgrading) return []
+    if (!this.cards.length) this.cards = draft(this.run.hero, this.run.skills, this.run.level)
+    return this.cards
+  }
+  redraw() {
+    if (!this.upgrading || this.rerolled || !this.cards.length) return false
+    this.cards = draft(this.run.hero, this.run.skills, this.run.level, this.cards)
+    this.rerolled = true
+    return true
+  }
+  choose(index: number) {
+    const k = this.cards[index],
+      r = this.run
+    if (!this.upgrading || !k) return false
+    r.progress -= r.need
+    r.level++
+    r.skills[k] = r.rank(k) + 1
+    if (k === 'heart') r.heal(16)
+    this.cards = []
+    this.iframes = Math.max(this.iframes, 0.6)
+    this.effect('ring', this.p, gold, 135, 0.5)
+    this.say('获得 · ' + talents[k].name, 1.25)
+    return true
+  }
   get skillMax() {
-    return this.run.base.cd * (this.g[3] === 6 ? 0.75 : 1)
+    return (
+      this.run.base.cd *
+      (1 - 0.3 * this.run.items[18]) *
+      (1 - this.run.rank('insight') * 0.12) *
+      (this.g[3] === 6 ? 0.75 : 1)
+    )
   }
   get atStop() {
     return !!this.gate && dist(this.gate, this.p) <= 72
@@ -141,7 +183,7 @@ export class World {
   constructor(r: Run) {
     this.run = r
     this.left = durations[r.wave - 1]
-    this.shields = 2 * (r.items[3] + r.count(2))
+    this.shields = r.wards + 2 * (r.items[3] + r.count(2))
     if (r.locked) r.rev = 85
     if (r.wave >= 6) this.p.y = -214
     if (r.wave % 5 === 0)
@@ -151,15 +193,39 @@ export class World {
         this.spawn(r.wave >= 6 ? 6 : 0, offset(this.p, (i * tau) / 5 + 0.44, 145 + i * 18))
     if (r.ambush) for (let i = 0; i < 3; i++) this.spawn(r.wave === 3 ? 3 : 8, undefined, true)
   }
+  // Capture gameplay only. Reconnect target references after JSON round trips.
+  snapshot() {
+    const { run, sound, fx, boss, shots, ...state } = this
+    return {
+      ...state,
+      bossId: boss?.id,
+      shots: shots.map(({ target, hits, ...s }) => ({ ...s, targetId: target?.id, hits: [...hits] })),
+    }
+  }
+  restore(snapshot: ReturnType<World['snapshot']>) {
+    const { bossId, shots, ...state } = snapshot
+    Object.assign(this, state)
+    const enemies = new Map(this.enemies.map((e) => [e.id, e]))
+    this.boss = bossId == null ? undefined : enemies.get(bossId)
+    this.shots = shots.map(({ targetId, hits, ...s }) => ({
+      ...s,
+      target: targetId == null ? undefined : enemies.get(targetId),
+      hits: new Set(hits),
+    }))
+    if (this.closing && this.boss) this.effect('seal', this.boss, gold, 160, this.closing)
+  }
   get g() {
     return this.run.gear
   }
   get dashMax() {
-    return this.g[2] === 0 ? 1.4 : 2
+    return (this.g[2] === 0 ? 1.4 : 2) * (1 - this.run.rank('stride') * 0.1) * 0.82 ** this.run.items[16]
   }
   get friends() {
     return (
       this.extra +
+      3 * this.run.items[20] +
+      this.run.items[11] +
+      2 * this.run.rank('doll') +
       (this.run.hero === 3 ? 2 : 0) +
       (this.reserve > 0 ? 3 : 0) +
       (this.run.pair(4) ? 2 : 0) +
@@ -219,6 +285,7 @@ export class World {
       r: f.r * (elite ? 1.25 : 1),
       face: 1,
       stopped: 0,
+      sigilAt: 0,
       wet: 0,
       burn: 0,
       mark: false,
@@ -274,8 +341,11 @@ export class World {
     if (e.wet > 0 && this.g[1] === 3) n *= 1.25
     if (this.g[0] === 4 && dist(e, this.p) < r.radius) n *= 1.15
     if (this.g[0] === 8 && dist(e, this.p) < r.radius) n *= 1.2
+    if (e.elite || e === this.boss) n *= 1 + 0.25 * r.items[12]
+    if ((r.skills.reach || r.items[13]) && dist(e, this.p) < r.radius)
+      n *= 1 + 0.08 * r.rank('reach') + 0.2 * r.items[13]
     if (crit) {
-      n *= 2
+      n *= 2 + 0.5 * r.items[10] + Math.max(0, r.crit + (r.rev >= 70 ? 0.25 : 0) - 1)
       this.stop = Math.max(0.022, this.stop)
     }
     // Two completed ticket checks are required even with a high damage build.
@@ -332,6 +402,11 @@ export class World {
       r.earn(150)
       return
     }
+    r.progress++
+    if (r.skills.fang && ++r.drained >= 12) {
+      r.heal(3)
+      r.drained = 0
+    }
     if (this.g[3] === 9 && r.kills % 10 === 0) {
       r.earn(4)
       r.heal(3)
@@ -341,17 +416,23 @@ export class World {
     this.loot.push({
       x: e.x,
       y: e.y,
-      value: (e.elite ? 5 : e.kind === 3 ? 2 : 1) + (Math.random() < 0.35 * r.items[6] ? 1 : 0),
+      value: (e.elite ? 5 : e.kind === 3 ? 2 : 1) + Math.floor(Math.random() + 0.35 * r.items[6]),
       t: 0,
     })
     if (this.g[3] === 2 && Math.random() < 0.3) this.field('fire', e, 62, 2.5, 0.68)
     if (this.g[1] === 5 && r.kills % 5 === 0) this.extra = Math.min(4, this.extra + 1)
   }
+  private fireBonus(e: Enemy) {
+    return (
+      (e.wet > 0 && this.run.pair(1) ? 2 : 1) *
+      (this.run.skills.lotus && (this.freeze > 0 || e.stopped > 0) ? 2 : 1)
+    )
+  }
   area(p: Point, r: number, mult: number, c: string, knock = 0, fire = false) {
     this.effect('ring', p, c, r, 0.37)
     for (const e of this.enemies)
       if (e.hp > 0 && dist(p, e) < r + e.r) {
-        this.deal(e, this.damage * mult * (fire && e.wet > 0 && this.run.pair(1) ? 2 : 1), c)
+        this.deal(e, this.damage * mult * (fire ? this.fireBonus(e) : 1), c)
         if (knock && e !== this.boss) {
           Object.assign(e, offset(e, angle(p, e), knock))
           within(e)
@@ -369,7 +450,11 @@ export class World {
     if (this.g[1] === 11) e.stopped = Math.max(e.stopped, 0.3)
     if (this.g[1] === 9 && Math.random() < 0.3) this.deal(e, s.power * 2, violet)
     if (this.g[1] === 1) e.mark = true
-    this.deal(e, s.power, r.hero ? cyan : '#fff6db', crit)
+    this.deal(e, s.power * (1 - 0.35 * r.items[20]), r.hero ? cyan : '#fff6db', crit)
+    if (crit && r.skills.thunder && this.thunderCD <= 0) {
+      this.thunderCD = 0.8
+      this.lightning()
+    }
     if (this.g[1] === 1 && e !== this.boss && e.hp < e.max * 0.25) this.deal(e, e.max, red)
     if (this.g[1] === 2 && ++e.burn >= 3) {
       e.burn = 0
@@ -401,6 +486,7 @@ export class World {
     this.iframes = 0.72
     if (this.shields > 0) {
       this.shields--
+      if (r.skills.counter) this.area(this.p, 140, 3, violet, 42)
       this.effect('ring', this.p, gold, 59, 0.32)
       this.sound('calm')
       return
@@ -410,6 +496,7 @@ export class World {
     this.sound('ouch')
     const loss =
       ((n * 25) / (25 + r.armor)) *
+      (1 + 0.2 * r.items[17]) *
       (r.rev >= 70 && !r.locked ? 1.3 : 1) *
       (r.pair(2) ? 1 - Math.min(0.6, this.friends * 0.12) : 1)
     r.hp -= loss
@@ -427,6 +514,7 @@ export class World {
       this.end(false, source)
       return
     }
+    if (r.skills.counter) this.area(this.p, 140, 3, violet, 42)
     if (this.g[3] === 4) {
       this.cd.dash = 0
       this.area(this.p, 176, 2.6, violet, 41)
@@ -441,7 +529,7 @@ export class World {
     this.sound(success ? 'bell' : 'fail')
   }
   action(key: Command, x = 0, y = 0) {
-    if (this.cd[key] > 0 || this.closing || this.over) return
+    if (this.upgrading || this.cd[key] > 0 || this.closing || this.over) return
     const r = this.run,
       p = this.p
     if (key === 'calm') {
@@ -462,18 +550,22 @@ export class World {
       this.cd.skill = this.skillMax
       this.sound('skill')
       this.shake = 6
+      if (r.skills.frost) this.chill()
       if (r.hero === 2) {
+        if (r.skills.chime) this.aftershock = 3
         this.freeze = 3
         this.area(p, 1500, 5.5, gold)
         this.effect('ring', p, gold, 260, 0.7)
         this.say('鬼钟停摆', 1)
       } else if (r.hero === 3) {
         this.reserve = 5
+        this.expressCD = 0.5
         this.paperCD = 0
         this.area(p, 185, 3, violet, 36)
         this.letters(6)
       } else if (r.hero === 1) {
         const target = this.closest(p) ?? p
+        if (r.skills.wildfire) this.field('ritual', p, 132, 4.1, 1.35)
         this.field('ritual', target, 132, 4.1, 1.35)
         this.area(target, 132, 3.8, cyan, 0, true)
       } else {
@@ -496,6 +588,8 @@ export class World {
     this.cd.dash = this.dashMax
     this.iframes = 0.38
     this.sound('dash')
+    if (r.skills.flame) this.field('fire', p, 96, 4, 0.75)
+    if (r.skills.lotus) this.chill()
     if (this.g[2] === 5) this.field('decoy', p, 36, 3)
     if (this.g[2] === 7) {
       this.field('decoy', p, 33, 2.4)
@@ -566,10 +660,70 @@ export class World {
         true,
       )
   }
+  private lightning() {
+    const used = new Set<Enemy>()
+    let from = this.p
+    for (let i = 0; i < 4; i++) {
+      let target: Enemy | undefined,
+        range = i ? 174 : 345
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || e.born > 0 || used.has(e)) continue
+        const d = dist(from, e)
+        if (d < range) {
+          range = d
+          target = e
+        }
+      }
+      if (!target) break
+      used.add(target)
+      this.effect('arc', from, ice, range, 0.28, angle(from, target))
+      this.deal(target, this.damage * (this.run.skills.thunder ? 2 : 1.3), ice)
+      from = target
+    }
+  }
+  private chill() {
+    for (const e of this.enemies) if (dist(this.p, e) < 175 + e.r) e.stopped = Math.max(2, e.stopped)
+    this.area(this.p, 175, 2.4, ice)
+    this.effect('frost', this.p, ice, 175, 0.7)
+  }
+  get seals() {
+    return this.run.skills.aegis ? 4 : this.run.skills.seal ? 2 : 0
+  }
+  talisman(i: number) {
+    return offset(this.p, this.time * 3.1 + (tau * i) / this.seals, 84)
+  }
+  private triggers(dt: number) {
+    const r = this.run
+    this.thunderCD -= dt
+    if (this.aftershock > 0 && (this.aftershock -= dt) <= 0) {
+      this.area(this.p, 1500, 6, gold)
+      this.effect('ring', this.p, gold, 320, 0.6)
+      this.sound('bell')
+    }
+    if (r.skills.express && this.reserve > 0 && (this.expressCD -= dt) <= 0) {
+      this.letters(3, 2)
+      this.expressCD = 1
+    }
+    for (let j = 0; j < this.seals; j++) {
+      const at = this.talisman(j)
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.born <= 0 && this.time >= e.sigilAt && dist(e, at) < e.r + 16) {
+          e.sigilAt = this.time + 0.32
+          this.deal(e, this.damage * 0.9, gold)
+        }
+      }
+    }
+  }
   private periodic() {
     const r = this.run,
       p = this.p
     this.tick++
+    if (r.items[14] && this.tick % 16 === 0) r.heal(3 * r.items[14])
+    if (r.skills.mail && this.tick % 6 === 0) {
+      this.letters(3, 0.9)
+      if (r.skills.retinue) this.letters(this.friends, 2)
+    }
+    if (r.skills.aegis && this.tick % 18 === 0 && this.shields < 3) this.shields++
     if (this.g[0] === 7 && this.tick % 8 === 0) {
       this.clearShots(r.radius)
       r.heal(3)
@@ -599,7 +753,7 @@ export class World {
       if (e.hp <= 0) continue
       if (dist(e, p) < r.radius) {
         if (this.g[0] === 6 && this.tick % 6 === 0) e.stopped = 1
-        if (this.g[0] === 2) this.deal(e, this.damage * (r.pair(1) && e.wet > 0 ? 1.16 : 0.58), cyan)
+        if (this.g[0] === 2) this.deal(e, this.damage * 0.58 * this.fireBonus(e), cyan)
         if (this.g[0] === 1 && this.tick % 4 === 0) e.mark = true
         if (this.g[0] === 3) e.wet = 1
       }
@@ -612,7 +766,7 @@ export class World {
         if (dist(e, f) < f.r + e.r) {
           if (f.kind === 'water' || f.kind === 'ritual') e.wet = 1
           if (f.kind === 'fire' || f.kind === 'ritual')
-            this.deal(e, f.power * this.damage * (r.pair(1) && e.wet > 0 ? 2 : 1), cyan)
+            this.deal(e, f.power * this.damage * this.fireBonus(e), cyan)
         }
     }
   }
@@ -746,6 +900,11 @@ export class World {
         this.face = e.x < p.x ? -1 : 1
         this.shoot(p, e, this.damage, e)
         this.count++
+        if (r.skills.lightning && this.count % 4 === 0) this.lightning()
+        if (r.skills.blood && this.count % 3 === 0) {
+          this.beam(this.aim - 0.23, 1.4)
+          this.beam(this.aim + 0.23, 1.4)
+        }
         if (this.g[1] === 6 && this.count % 4 === 0) {
           this.area(e, 100, 2, gold)
           for (const v of this.enemies) if (dist(v, e) < 100) v.stopped = 1
@@ -769,7 +928,14 @@ export class World {
       for (let i = 0; i < this.friends; i++) {
         const q = this.paper(i),
           e = this.closest(q, 242)
-        if (e) this.shoot(q, e, this.damage * (this.g[3] === 5 ? 0.9 : 0.6), e, true)
+        if (e)
+          this.shoot(
+            q,
+            e,
+            this.damage * (this.g[3] === 5 ? 0.9 : 0.6) * (1 + 0.3 * r.items[11]),
+            e,
+            true,
+          )
       }
     }
     for (const s of this.shots) {
@@ -789,7 +955,7 @@ export class World {
         if (e.hp > 0 && !s.hits.has(e.id) && dist(s, e) < e.r + 6) {
           s.hits.add(e.id)
           this.hit(e, s)
-          if (s.paper || r.hero || s.hits.size >= 3) {
+          if (s.paper || s.hits.size >= (r.hero === 0 ? 3 : 1) + r.items[9]) {
             s.time = 0
             break
           }
@@ -870,8 +1036,21 @@ export class World {
     }
     this.enemies = this.enemies.filter((e) => e.hp > 0)
   }
+  private clearWave() {
+    const r = this.run
+    for (const l of this.loot) r.earn(l.value)
+    this.loot = []
+    this.reward = 20
+    r.earn(this.reward)
+    r.shop()
+    this.end(true)
+  }
   step(dt: number, x: number, y: number) {
-    if (this.over) return
+    if (this.over || this.upgrading) return
+    if (!this.boss && this.left <= 0) {
+      this.clearWave()
+      return
+    }
     for (const f of this.fx) f.t -= dt
     this.fx = this.fx.filter((f) => f.t > 0)
     this.shake *= 0.86
@@ -928,6 +1107,8 @@ export class World {
       this.pulse = 0.5
     }
     if (this.closing) return
+    this.triggers(dt)
+    if (this.closing) return
     this.moveEnemies(dt)
     if (this.over || this.closing) return
     this.fight(dt)
@@ -946,7 +1127,7 @@ export class World {
       }
       return true
     })
-    if (this.left <= 0 && !this.closing) {
+    if (this.left <= 0 && !this.closing && !this.upgrading && !this.over) {
       if (this.boss)
         this.end(
           false,
@@ -954,13 +1135,7 @@ export class World {
             ? '验票不足两次，报站鬼逃离了站台'
             : '超时，未能关押' + foes[this.boss.kind].name,
         )
-      else {
-        for (const l of this.loot) r.earn(l.value)
-        this.reward = 20
-        r.earn(this.reward)
-        r.shop()
-        this.end(true)
-      }
+      else this.clearWave()
     }
   }
 }
