@@ -1,4 +1,4 @@
-import { clamp, dist, World, type Point, type Fx, type Enemy } from './world.ts'
+import { clamp, dist, World, calmDuration, type Point, type Fx, type Enemy } from './world.ts'
 import { sourceRects, foes, red, ice, cyan, gold, pieces } from './data.ts'
 import stationUrl from '../assets/terminal.webp'
 import urbanUrl from '../assets/urban.webp'
@@ -215,6 +215,8 @@ function enemy(e: Enemy, w: World) {
   }
   c.restore()
 }
+// Shen Jin faces left in the atlas. The other three portraits face right.
+const facing = (hero: number) => (hero === 0 ? -1 : 1)
 function effect(f: Fx, w: World) {
   const { x, y, a, color, r } = f,
     k = f.t / f.full,
@@ -223,8 +225,18 @@ function effect(f: Fx, w: World) {
   c.globalAlpha = Math.min(1, k * 1.6)
   switch (f.kind) {
     case 'ghost':
-      c.globalAlpha = k * 0.29
-      sprite(w.run.hero + 9, x, y, 76, -w.face)
+      c.globalAlpha = k * k * 0.29
+      sprite(
+        w.run.hero + 9,
+        x,
+        y,
+        76,
+        facing(w.run.hero) * r,
+        -4,
+        facing(w.run.hero) * 0.2 * Math.abs(Math.cos(a)),
+        true,
+      )
+      ray(x, y - 13, a + pi, 27 * k, color, 2.5)
       break
     case 'spark':
       ray(x + Math.cos(a) * r * u, y + Math.sin(a) * r * u + u * u * 10, a, 4 + k * 9, color, k * 3)
@@ -348,17 +360,26 @@ export function resize() {
   scale = zoom * dpr
 }
 window.addEventListener('resize', resize)
-export function draw(w: World, shake: boolean) {
+// Interpolate the most recent physics step, including during perfect-dash slow motion.
+const previous = { x: 0, y: 0, ax: 0, ay: 0 }
+export function capturePose(w: World) {
+  previous.x = w.p.x
+  previous.y = w.p.y
+  previous.ax = w.camera.x
+  previous.ay = w.camera.y
+}
+export function draw(w: World, shake: boolean, alpha = 1) {
+  const mix = (a: number, b: number) => a + (b - a) * alpha
   const t = w.time,
-    p = w.p,
+    p = { x: mix(previous.x, w.p.x), y: mix(previous.y, w.p.y) },
     r = w.run
   const n = shake ? w.shake : 0
   const follow = (val: number, size: number) => {
     const limit = 510 - size * 0.5 + Math.min(342, size * 0.36)
     return clamp(val, -limit, limit)
   }
-  const ax = follow(p.x, width) + (Math.random() - 0.5) * n,
-    ay = follow(p.y, height) + (Math.random() - 0.5) * n
+  const ax = follow(mix(previous.ax, w.camera.x), width) + (Math.random() - 0.5) * n,
+    ay = follow(mix(previous.ay, w.camera.y), height) + (Math.random() - 0.5) * n
   const x0 = ax - width / 2,
     y0 = ay - height / 2
   c.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale)
@@ -457,26 +478,58 @@ export function draw(w: World, shake: boolean) {
   }
   for (const f of w.fx) if (f.kind === 'ghost') effect(f, w)
   const drawPlayer = () => {
-    const bob = w.walking ? Math.sin(t * 17) * 2.6 : Math.sin(t * 3) * 1.2
+    const rush = Math.sin((w.dash?.t ?? 0) * pi)
+    const settle = Math.sin((pi * w.landing) / 0.15)
+    const bob = Math.sin(w.stride) * 2.6 * w.pace + Math.sin(t * 3) * 1.2 * (1 - w.pace)
     shadow(p, 77)
+    if (w.dash) {
+      const a = Math.atan2(w.dir.y, w.dir.x)
+      const length = Math.min(85, dist(w.dash.from, p))
+      c.save()
+      c.globalAlpha = 0.72 * rush
+      ray(p.x, p.y - 9, a + pi, length, ice, 15)
+      ray(p.x, p.y - 9, a + pi, length, '#f1fffd', 4)
+      c.restore()
+    }
+    if (w.landing > 0) {
+      c.save()
+      c.translate(p.x, p.y + 9)
+      c.scale(1, 0.48)
+      c.globalAlpha = w.landing / 0.15
+      circle(0, 0, 50 - 32 * c.globalAlpha, ice, 1.8)
+      c.restore()
+    }
     light(p.x, p.y, 64, color, 0.38)
     circle(p.x, p.y + 10, 21, color, 1.7)
     if (w.iframes > 0 || w.shields > 0) {
       circle(p.x, p.y - 7, 35, gold + '22')
       circle(p.x, p.y - 7, 35, w.iframes > 0 ? '#ffffff' : gold, 1.8)
     }
-    const swing = Math.max(0, 1 - (r.interval - w.attackCD) / 0.21)
-    const cast = Math.max(0, 1 - (w.skillMax - w.cd.skill) / 0.52)
-    const lean = (w.walking ? Math.sin(t * 14) * 0.06 : 0) + swing * 0.13 - cast * 0.14
+    if (w.still > 0) {
+      c.beginPath()
+      c.arc(p.x, p.y - 7, 39, -pi / 2, tau * (w.still / calmDuration) - pi / 2)
+      c.lineWidth = 3
+      c.strokeStyle = ice
+      c.stroke()
+    }
+    const swing = w.swing / 0.21
+    const strike = Math.sin(swing * pi) * (1 - rush)
+    const cast = Math.sin((pi * w.cast) / 0.52)
+    const lean =
+      w.pace * (0.065 + Math.cos(w.stride * 0.5) * 0.045) +
+      strike * 0.1 -
+      cast * 0.12 +
+      Math.abs(w.dir.x) * rush * 0.23 -
+      settle * 0.055
     sprite(
       r.hero + 9,
-      p.x + Math.sin(swing * pi) * w.face * 4,
+      p.x + strike * Math.cos(w.aim) * 4,
       p.y,
       78,
-      -w.face,
-      bob - cast * 7,
-      -lean,
-      w.iframes > 0.55,
+      facing(r.hero) * w.face,
+      bob * (1 - rush) - cast * 7 - rush * 6 + settle * 2,
+      facing(r.hero) * lean,
+      w.iframes > 0.55 && !w.dash,
     )
     if (swing > 0) {
       if (!r.hero) {

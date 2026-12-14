@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Run } from '../src/run.ts'
-import { World } from '../src/world.ts'
-import { keys, recipes, draft, entry } from '../src/talents.ts'
+import { World, edge } from '../src/world.ts'
+import { keys, recipes, draft, entry, talentInfo } from '../src/talents.ts'
 import { supplies, partCount } from '../src/data.ts'
 import { play } from './balance.mjs'
 
@@ -48,10 +48,17 @@ for (const role of [0, 1]) {
   assert.equal(r.rev, 5)
   w.field('danger', w.p, 85, 0.18, 28)
   w.action('dash', 1, 0)
-  assert.equal(w.p.x, 112)
+  assert.equal(w.p.x, 0)
   assert.equal(r.perfect, 1)
-  w.action('dash', 1, 0)
+  w.action('dash', -1, 0)
+  for (let n = 0; n < 10; n++) {
+    const before = w.p.x
+    w.step(1 / 60, 0, 0)
+    assert(w.p.x > before && w.p.x - before < 17)
+    assert(w.camera.x > 0 && w.camera.x < w.p.x)
+  }
   assert.equal(w.p.x, 112)
+  assert(!w.dash)
   for (let n = 0; n < 20; n++) w.step(1 / 60, 0, 0)
   assert.equal(r.hp, r.max / 2)
 }
@@ -88,7 +95,7 @@ for (let slot = 0; slot < 4; slot++)
   delete r.version
   r.offers = [5, 6, 11, 14].map((id) => ({ id, locked: true, sold: false }))
   const restored = Run.restore(JSON.parse(JSON.stringify(r)))
-  assert.equal(restored.version, 3)
+  assert.equal(restored.version, 4)
   assert.deepEqual(restored.decisions, [-1])
   assert.deepEqual(
     restored.offers.map((o) => o.id),
@@ -162,9 +169,12 @@ for (let slot = 0; slot < 4; slot++)
 {
   const r = new Run(2),
     w = new World(r)
-  for (let i = 0; i < 11; i++) w.deal(w.spawn(0), 1e4, '#fff')
+  for (let i = 0; i < 23; i++) w.deal(w.spawn(0), 1e4, '#fff')
   assert(!w.upgrading)
-  for (let i = 0; i < 25; i++) w.deal(w.spawn(1), 1e4, '#fff')
+  for (let i = 0; i < 47; i++) w.deal(w.spawn(1), 1e4, '#fff')
+  r.advance(17.99)
+  assert(!w.upgrading)
+  r.advance(0.01)
   assert(w.upgrading)
   const first = w.options()
   assert.equal(new Set(first).size, 3)
@@ -183,16 +193,21 @@ for (let slot = 0; slot < 4; slot++)
   assert(!loaded.redraw())
   assert(loaded.choose(1))
   assert(!loaded.choose(1))
+  assert(!loaded.upgrading && r.progress === 46)
+  r.advance(29.99)
+  assert(!loaded.upgrading)
+  r.advance(0.01)
   assert(loaded.upgrading)
   assert.equal(loaded.options().length, 3)
   assert(loaded.choose(0))
   assert.equal(r.level, 3)
   assert.equal(r.progress, 2)
-  assert.equal(r.need, 32)
+  assert.equal(r.need, 64)
+  assert.equal(r.nextPickAt, 81)
   assert.equal(r.gold, gold)
   assert(loaded.iframes > 0 && !loaded.upgrading)
   r.level = 19
-  assert.equal(r.need, 90)
+  assert.equal(r.need, 180)
 }
 for (let hero = 0; hero < 4; hero++) {
   const skills = {}
@@ -246,7 +261,7 @@ for (const recipe of recipes) {
   assert(!r.service('ward') && !r.service('heal') && !r.buy(0) && !r.refresh())
   assert.equal(r.hp, 1)
   const old = Run.restore({ ...r, version: 2, items: [0, 3, 2, 1, 1, 1, 0, 0, 1], kills: 300 })
-  assert.equal(old.version, 3)
+  assert.equal(old.version, 4)
   assert.equal(old.items.length, supplies.length)
   assert.equal(old.items[2], 2)
   assert(!old.ready)
@@ -342,7 +357,8 @@ for (const role of [0, 1, 2, 3]) {
 {
   const r = new Run()
   const w = new World(r)
-  r.progress = 11
+  r.progress = 23
+  r.advance(39.99)
   w.left = 0.001
   w.deal(w.enemies[0], 1000, '#fff')
   assert(w.upgrading)
@@ -354,4 +370,177 @@ for (const role of [0, 1, 2, 3]) {
   const second = new World(r)
   assert(!second.rerolled && r.level === 2)
 }
-console.log('Passed level-up, shop, save, gear, combat, seal, and full run checks')
+// V3 saves keep pending cards, the wave's redraw and the relative progress of unfinished drafts.
+{
+  const old = new Run()
+  old.version = 3
+  old.elapsed = 12
+  old.progress = 6
+  delete old.nextPickAt
+  const partial = Run.restore(old)
+  assert.equal(partial.progress, 12)
+  assert(!partial.ready)
+  old.progress = 12
+  const loaded = Run.restore(old)
+  const w = new World(loaded)
+  const battle = JSON.parse(JSON.stringify(w.snapshot()))
+  battle.cards = ['heart', 'stride', 'doll']
+  battle.rerolled = true
+  battle.p = { x: 123, y: 277 }
+  for (const key of ['camera', 'pace', 'velocity', 'stride', 'swing', 'cast', 'landing'])
+    delete battle[key]
+  w.restore(battle)
+  assert.deepEqual(w.camera, w.p)
+  assert.deepEqual(w.options(), battle.cards)
+  assert(!w.redraw() && w.choose(0))
+  assert.equal(loaded.hp, loaded.max)
+  assert.equal(loaded.progress, 0)
+  assert.equal(loaded.nextPickAt, 42)
+  const copy = Run.restore(JSON.parse(JSON.stringify(loaded)))
+  assert.equal(copy.nextPickAt, loaded.nextPickAt)
+  assert.deepEqual(copy.skills, loaded.skills)
+  w.step(1 / 60, 1, 0)
+  assert(Number.isFinite(w.p.x + w.stride + w.camera.x + w.swing))
+}
+// The clock advances only in combat, never while choosing. Excess kills carry across waves.
+{
+  const r = new Run()
+  r.advance(40)
+  assert(!r.ready)
+  r.progress = 1000
+  const w = new World(r)
+  for (let i = 0; i < 10; i++) w.step(1 / 60, 0, 0)
+  assert.equal(r.elapsed, 40)
+  w.options()
+  assert(w.choose(0) && !w.upgrading)
+  r.shop()
+  r.next()
+  const next = new World(r)
+  assert(!next.upgrading && r.progress === 976)
+  r.advance(30)
+  assert(next.upgrading)
+  r.level = 15
+  next.options()
+  assert(next.choose(0))
+  assert.equal(r.nextPickAt - r.elapsed, 48)
+}
+// The same card gains power without requiring another pick. Health gains preserve missing HP.
+{
+  const r = new Run()
+  r.skills = { force: 1, haste: 1, focus: 1, plate: 1, heart: 2, reach: 1, stride: 1, insight: 1 }
+  r.hp = r.max - 7
+  const w = new World(r)
+  const stats = () => [
+    r.attack,
+    1 / r.interval,
+    r.crit,
+    r.max,
+    r.armor,
+    r.speed,
+    r.radius,
+    1 / w.skillMax,
+    1 / w.dashMax,
+  ]
+  const early = stats(),
+    mob = w.enemies[0]
+  assert.equal(talentInfo('force', r.bonuses), '伤害 +6% → 18%')
+  r.advance(200)
+  assert(stats().every((s, i) => s > early[i]))
+  assert.equal(r.hp, r.max - 7)
+  assert.equal(talentInfo('force', r.bonuses), '伤害 +12% → 18%')
+  assert(w.spawn(mob.kind).max > mob.max && mob.max === 31)
+  const direct = new Run(2, true)
+  assert.deepEqual(direct.bonuses, r.bonuses)
+  assert.equal(direct.elapsed, 0)
+  const middle = stats()
+  r.advance(200)
+  const late = stats()
+  assert(late.every((s, i) => s > middle[i]))
+  assert.equal(talentInfo('force', r.bonuses), '伤害 +18%')
+  assert.equal(r.hp, r.max - 7)
+  r.advance(100)
+  assert.deepEqual(stats(), late)
+}
+for (let role = 0; role < 4; role++) {
+  const r = new Run(role)
+  r.skills = { chime: 1, wildfire: 1 }
+  const w = new World(r)
+  w.action('skill')
+  assert.equal(w.cd.skill, [10, 11, 13, 12][role])
+  if (role === 0) assert.equal(w.iframes, 0.5)
+  if (role === 1)
+    assert.deepEqual(
+      w.fields.filter((f) => f.kind === 'ritual').map((f) => f.t),
+      [6, 6],
+    )
+  if (role === 2) assert(w.freeze === 4 && w.aftershock === 4)
+  if (role === 3) assert.equal(w.reserve, 7)
+  w.action('skill')
+  assert.equal(r.rev, 11)
+}
+// Calm disallows fresh attacks, but not movement or defensive dodges.
+{
+  const r = new Run(3)
+  const w = new World(r)
+  r.rev = 50
+  w.action('calm')
+  assert.equal(w.still, 2)
+  assert.equal(r.rev, 15)
+  w.action('skill')
+  assert.equal(w.cd.skill, 0)
+  w.action('dash', 1, 0)
+  for (let i = 0; i < 119; i++) w.step(1 / 60, 0, 0)
+  assert.equal(w.p.x, 112)
+  assert(w.still > 0 && w.count === 0 && w.shots.length === 0)
+  w.step(1 / 60, 0, 0)
+  assert(w.still === 0 && w.count === 1)
+  w.action('skill')
+  assert(w.cd.skill > 0)
+}
+// Acceleration, release and turning during a dash, plus a save halfway through a path hit.
+{
+  const w = new World(new Run())
+  w.step(1 / 60, 1, 0)
+  const initial = w.velocity.x
+  assert(initial > 0 && initial < w.run.speed)
+  w.step(1 / 60, 1, 0)
+  assert(w.velocity.x > initial)
+  const speed = w.velocity.x
+  w.step(1 / 60, 0, 0)
+  assert(w.velocity.x > 0 && w.velocity.x < speed)
+  for (let i = 0; i < 12; i++) w.step(1 / 60, 0, 0)
+  assert.equal(w.velocity.x, 0)
+  const from = w.p.x
+  w.run.gear[2] = 1
+  w.enemies = []
+  w.spawnCD = w.attackCD = 10
+  const enemy = w.spawn(3, { x: from + 50, y: 0 })
+  w.action('dash', 1, 0)
+  for (let i = 0; i < 5; i++) w.step(1 / 60, 0, 1)
+  assert(Math.abs(w.p.x - from - 56) < 1e-6 && w.p.y === 0)
+  assert.equal(enemy.hp, enemy.max - w.damage * 2)
+  const resume = new World(Run.restore(JSON.parse(JSON.stringify(w.run))))
+  resume.restore(JSON.parse(JSON.stringify(w.snapshot())))
+  for (let i = 0; i < 5; i++) resume.step(1 / 60, 0, 1)
+  assert.equal(resume.enemies[0].hp, enemy.hp)
+  assert.equal(resume.p.x, from + 112)
+  assert.equal(resume.p.y, 0)
+  resume.step(1 / 60, 0, 1)
+  assert(resume.p.y > 2)
+}
+{
+  const r = new Run()
+  r.gear[2] = 3
+  r.hp -= 10
+  const w = new World(r)
+  w.p.x = edge - 12
+  w.action('dash', 1, 0)
+  for (let i = 0; i < 9; i++) w.step(1 / 60, 0, 0)
+  assert.equal(r.hp, r.max - 10)
+  assert.equal(w.fx.filter((f) => f.kind === 'ghost').length, 1)
+  w.step(1 / 60, 0, 0)
+  assert.equal(w.p.x, edge)
+  assert.equal(r.hp, r.max - 7)
+  assert.equal(w.fields.filter((f) => f.kind === 'water' && f.x === edge).length, 1)
+}
+console.log('Passed growth, save, motion, skill, shop, gear, combat, seal, and full run checks')

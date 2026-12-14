@@ -1,12 +1,13 @@
-import { type Skills, type Talent } from './talents.ts'
+import { growth, type Skills, type Talent } from './talents.ts'
 import { heroes, supplies, partCount, pairs } from './data.ts'
 export type Offer = { id: number; locked: boolean; sold: boolean }
 export class Run {
   transfer = false
-  version = 3
+  version = 4
   skills: Skills = {}
   level = 1
   progress = 0
+  nextPickAt = 18
   treatments = 0
   wards = 0
   drained = 0
@@ -14,10 +15,33 @@ export class Run {
     return this.skills[id] ?? 0
   }
   get need() {
-    return Math.min(90, 12 + (this.level - 1) * 10)
+    return Math.min(180, 24 + (this.level - 1) * 20)
+  }
+  get wait() {
+    return Math.max(0, this.nextPickAt - this.elapsed - 1e-8)
   }
   get ready() {
-    return this.progress >= this.need
+    return this.progress >= this.need && !this.wait
+  }
+  learn(k: Talent) {
+    this.progress -= this.need
+    this.nextPickAt = this.elapsed + Math.min(48, 30 + (this.level - 1) * 3)
+    this.level++
+    this.skills[k] = this.rank(k) + 1
+    if (k === 'heart') this.heal(this.bonuses.heart)
+  }
+  // Direct chapter two starts at midgame strength without adding time to the report.
+  get pressure() {
+    return Math.min(1, (this.elapsed + (this.arrival === 6 ? 200 : 0)) / 400)
+  }
+  get bonuses() {
+    return growth[Math.floor(this.pressure * 100 + 1e-8)]
+  }
+  advance(dt: number) {
+    const heart = this.bonuses.heart
+    this.elapsed += dt
+    const increase = this.bonuses.heart - heart
+    if (increase && this.skills.heart) this.heal(increase * this.skills.heart)
   }
   get treatmentCost() {
     return supplies[0].price + (this.wave - 1) * 5 + 20 * this.treatments
@@ -74,7 +98,14 @@ export class Run {
     }
     r.items = supplies.map((_, i) => r.items[i] ?? 0)
     // Old kills stay in the report, but never flood a resumed run with missed upgrades.
-    r.version = 3
+    if (data.version === 3) {
+      // Preserve pending drafts (including rerolls) and partial progress from the old quota.
+      const oldNeed = Math.min(90, 12 + (r.level - 1) * 10)
+      r.progress = Math.floor((r.progress * r.need) / oldNeed)
+      if (r.progress >= r.need) r.nextPickAt = r.elapsed
+      r.hp = Math.min(r.hp, r.max)
+    }
+    r.version = 4
     return r
   }
   hero = 0
@@ -111,12 +142,12 @@ export class Run {
     return heroes[this.hero]
   }
   get max() {
-    return this.base.hp + 16 * this.rank('heart') + 25 * (this.items[5] - this.count(1))
+    return this.base.hp + this.bonuses.heart * this.rank('heart') + 25 * (this.items[5] - this.count(1))
   }
   get armor() {
     return (
       this.items[19] * 14 +
-      this.rank('plate') * 4 +
+      this.rank('plate') * this.bonuses.plate +
       (this.gear[0] === 4 ? 10 : 0) +
       this.items[4] * 6 +
       (this.gear[3] === 11 ? 8 : 0)
@@ -126,14 +157,14 @@ export class Run {
     return (
       this.base.speed *
       (1 - 0.12 * this.items[19]) *
-      (1 + 0.08 * this.items[7] + this.rank('stride') * 0.09)
+      (1 + 0.08 * this.items[7] + (this.rank('stride') * this.bonuses.stride) / 100)
     )
   }
   get interval() {
     return (
       this.base.interval /
       (1 - 0.15 * this.items[18]) /
-      (1 + 0.15 * this.rank('haste') + 0.18 * this.items[2] + this.count(1) * 0.25)
+      (1 + (this.bonuses.haste / 100) * this.rank('haste') + 0.18 * this.items[2] + this.count(1) * 0.25)
     )
   }
   get savings() {
@@ -144,17 +175,17 @@ export class Run {
       this.base.attack *
       (1 +
         0.35 * this.items[17] +
-        0.12 * this.rank('force') +
+        (this.bonuses.force / 100) * this.rank('force') +
         this.savings +
         0.18 * this.items[1] +
         this.count(1) * 0.25)
     )
   }
   get crit() {
-    return 0.09 * this.rank('focus') + 0.09 + 0.12 * this.items[8]
+    return (this.bonuses.focus / 100) * this.rank('focus') + 0.09 + 0.12 * this.items[8]
   }
   get radius() {
-    return (this.gear[0] === 0 ? 154 : 114) + 20 * this.rank('reach')
+    return (this.gear[0] === 0 ? 154 : 114) + this.bonuses.reach * this.rank('reach')
   }
   has(i: number) {
     return this.gear.includes(i)

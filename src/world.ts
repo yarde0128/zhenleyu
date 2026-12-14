@@ -2,6 +2,10 @@ import { draft, talents, type Talent } from './talents.ts'
 import { Run } from './run.ts'
 import { foes, durations, gold, ice, cyan, red, violet } from './data.ts'
 export const edge = 510
+export const calmDuration = 2
+export const dashDuration = 10 / 60
+const dashDistance = 112
+const trailSpacing = dashDistance / 8
 export const clamp = (v: number, l: number, h: number) => Math.max(l, Math.min(h, v))
 const rand = (n: number) => Math.random() * n
 const tau = Math.PI * 2
@@ -85,7 +89,14 @@ export class World {
   run: Run
   p = { x: 0, y: 0 }
   dir = { x: 0, y: 1 }
-  walking = false
+  velocity = { x: 0, y: 0 }
+  camera = { x: 0, y: 0 }
+  stride = 0
+  pace = 0
+  dash?: { from: Point; t: number; distance: number; sample: number; sliced: number[]; perfect: boolean }
+  landing = 0
+  swing = 0
+  cast = 0
   face = 1
   aim = 0
   enemies: Enemy[] = []
@@ -126,10 +137,7 @@ export class World {
     const k = this.cards[index],
       r = this.run
     if (!this.upgrading || !k) return false
-    r.progress -= r.need
-    r.level++
-    r.skills[k] = r.rank(k) + 1
-    if (k === 'heart') r.heal(16)
+    r.learn(k)
     this.cards = []
     this.iframes = Math.max(this.iframes, 0.6)
     this.effect('ring', this.p, gold, 135, 0.5)
@@ -140,7 +148,7 @@ export class World {
     return (
       this.run.base.cd *
       (1 - 0.3 * this.run.items[18]) *
-      (1 - this.run.rank('insight') * 0.12) *
+      (1 - (this.run.rank('insight') * this.run.bonuses.insight) / 100) *
       (this.g[3] === 6 ? 0.75 : 1)
     )
   }
@@ -186,6 +194,7 @@ export class World {
     this.shields = r.wards + 2 * (r.items[3] + r.count(2))
     if (r.locked) r.rev = 85
     if (r.wave >= 6) this.p.y = -214
+    this.camera = { ...this.p }
     if (r.wave % 5 === 0)
       this.boss = this.spawn(r.wave === 5 ? 5 : 10, offset(this.p, -Math.PI / 2, 176))
     else
@@ -205,6 +214,7 @@ export class World {
   restore(snapshot: ReturnType<World['snapshot']>) {
     const { bossId, shots, ...state } = snapshot
     Object.assign(this, state)
+    if (!state.camera) this.camera = { ...this.p }
     const enemies = new Map(this.enemies.map((e) => [e.id, e]))
     this.boss = bossId == null ? undefined : enemies.get(bossId)
     this.shots = shots.map(({ targetId, hits, ...s }) => ({
@@ -218,7 +228,11 @@ export class World {
     return this.run.gear
   }
   get dashMax() {
-    return (this.g[2] === 0 ? 1.4 : 2) * (1 - this.run.rank('stride') * 0.1) * 0.82 ** this.run.items[16]
+    return (
+      (this.g[2] === 0 ? 1.4 : 2) *
+      (1 - (this.run.rank('stride') * this.run.bonuses.dash) / 100) *
+      0.82 ** this.run.items[16]
+    )
   }
   get friends() {
     return (
@@ -267,14 +281,8 @@ export class World {
       }
       if (!q || dist(this.p, q) < 182) q = { x: 0, y: this.p.y > 0 ? -300 : 300 }
     }
-    const hp =
-      f.hp *
-      (kind === 5 || kind === 10
-        ? 1
-        : r.wave > 5
-          ? 1.78 + (r.wave - 6) * 0.34
-          : 1 + (r.wave - 1) * 0.27) *
-      (elite ? 2.8 : 1)
+    // Lock health at spawn, so a rising threat never restores a wounded enemy.
+    const hp = f.hp * (1 + r.pressure * (kind === 5 || kind === 10 ? 0.26 : 2.7)) * (elite ? 2.8 : 1)
     const e = {
       ...q,
       id: ++this.serial,
@@ -343,7 +351,7 @@ export class World {
     if (this.g[0] === 8 && dist(e, this.p) < r.radius) n *= 1.2
     if (e.elite || e === this.boss) n *= 1 + 0.25 * r.items[12]
     if ((r.skills.reach || r.items[13]) && dist(e, this.p) < r.radius)
-      n *= 1 + 0.08 * r.rank('reach') + 0.2 * r.items[13]
+      n *= 1 + (r.bonuses.domain / 100) * r.rank('reach') + 0.2 * r.items[13]
     if (crit) {
       n *= 2 + 0.5 * r.items[10] + Math.max(0, r.crit + (r.rev >= 70 ? 0.25 : 0) - 1)
       this.stop = Math.max(0.022, this.stop)
@@ -530,6 +538,7 @@ export class World {
   }
   action(key: Command, x = 0, y = 0) {
     if (this.upgrading || this.cd[key] > 0 || this.closing || this.over) return
+    if ((key === 'dash' && this.dash) || (key === 'skill' && this.still > 0)) return
     const r = this.run,
       p = this.p
     if (key === 'calm') {
@@ -540,37 +549,39 @@ export class World {
       if (r.rev < 1) return
       this.cd.calm = 12
       r.rev = Math.max(0, r.rev - 35)
-      this.still = 0.85
+      this.still = calmDuration
       this.sound('calm')
       this.effect('ring', p, ice, 120, 0.66)
-      this.say('压制复苏 · 短暂停攻', 1)
+      this.say('压制复苏 · 停攻 ' + calmDuration + ' 秒', calmDuration)
       return
     }
     if (key === 'skill') {
       this.cd.skill = this.skillMax
+      this.cast = 0.52
+      const duration = r.base.duration
       this.sound('skill')
       this.shake = 6
       if (r.skills.frost) this.chill()
       if (r.hero === 2) {
-        if (r.skills.chime) this.aftershock = 3
-        this.freeze = 3
+        if (r.skills.chime) this.aftershock = duration
+        this.freeze = duration
         this.area(p, 1500, 5.5, gold)
         this.effect('ring', p, gold, 260, 0.7)
         this.say('鬼钟停摆', 1)
       } else if (r.hero === 3) {
-        this.reserve = 5
+        this.reserve = duration
         this.expressCD = 0.5
         this.paperCD = 0
         this.area(p, 185, 3, violet, 36)
         this.letters(6)
       } else if (r.hero === 1) {
         const target = this.closest(p) ?? p
-        if (r.skills.wildfire) this.field('ritual', p, 132, 4.1, 1.35)
-        this.field('ritual', target, 132, 4.1, 1.35)
+        if (r.skills.wildfire) this.field('ritual', p, 132, duration, 1.35)
+        this.field('ritual', target, 132, duration, 1.35)
         this.area(target, 132, 3.8, cyan, 0, true)
       } else {
         this.effect('slash', p, gold, 203, 0.5)
-        this.iframes = Math.max(0.32, this.iframes)
+        this.iframes = Math.max(duration, this.iframes)
         for (const e of this.enemies) if (dist(e, p) < 205) e.mark = true
         this.area(p, 205, 6, gold, 60)
       }
@@ -583,10 +594,20 @@ export class World {
       this.enemies.some((e) => e.hp > 0 && dist(e, p) < e.r + 24)
     const v = Math.hypot(x, y)
     if (v > 0.1) this.dir = { x: x / v, y: y / v }
-    else if (Math.abs(p.x + this.dir.x * 114) > edge || Math.abs(p.y + this.dir.y * 114) > edge)
+    else if (
+      Math.abs(p.x + this.dir.x * dashDistance) > edge ||
+      Math.abs(p.y + this.dir.y * dashDistance) > edge
+    )
       this.dir = { x: -this.dir.x, y: -this.dir.y }
-    this.cd.dash = this.dashMax
-    this.iframes = 0.38
+    if (Math.abs(this.dir.x) > 0.1) this.face = Math.sign(this.dir.x)
+    this.dash = { from: { ...p }, t: 0, distance: 0, sample: 0, sliced: [], perfect: danger }
+    this.cd.dash = this.dashMax * (danger ? 0.45 : 1)
+    this.iframes = Math.max(this.iframes, danger ? 0.52 : 0.38)
+    if (danger) {
+      r.perfect++
+      this.perfect = 0.38
+      this.say('完美瞬身', 0.85)
+    }
     this.sound('dash')
     if (r.skills.flame) this.field('fire', p, 96, 4, 0.75)
     if (r.skills.lotus) this.chill()
@@ -595,21 +616,43 @@ export class World {
       this.field('decoy', p, 33, 2.4)
       this.area(p, 104, 2.3, ice)
     }
-    const sliced = new Set<number>()
-    for (let i = 0; i < 8; i++) {
-      this.effect('ghost', p, ice, 1, 0.14 + i * 0.025)
-      if (this.g[2] === 2 && i % 2 === 0) this.field('fire', p, 38, 4, 0.45)
+    this.revive(2.5)
+  }
+  private dashStep(dt: number) {
+    const d = this.dash!,
+      p = this.p
+    d.t = Math.min(1, d.t + dt / dashDuration)
+    if (d.t > 1 - 1e-8) d.t = 1
+    const travel = dashDistance * d.t ** 2 * (3 - 2 * d.t)
+    const start = { ...p }
+    p.x = d.from.x + this.dir.x * travel
+    p.y = d.from.y + this.dir.y * travel
+    within(p)
+    // Sample by distance, even when several trail points fall within one physics step.
+    const segment = dist(start, p)
+    while (d.sample < 8 && d.sample * trailSpacing <= d.distance + segment) {
+      const i = d.sample++
+      const fraction = segment ? (i * trailSpacing - d.distance) / segment : 0
+      const q = { x: start.x + (p.x - start.x) * fraction, y: start.y + (p.y - start.y) * fraction }
+      this.effect('ghost', q, ice, this.face, 0.19, angle(start, p))
+      if (this.g[2] === 2 && i % 2 === 0) this.field('fire', q, 38, 4, 0.45)
       if (this.g[2] === 1)
         for (const e of this.enemies)
-          if (!sliced.has(e.id) && dist(p, e) < 38) {
-            sliced.add(e.id)
+          if (e.hp > 0 && !d.sliced.includes(e.id) && dist(q, e) < 38) {
+            d.sliced.push(e.id)
             e.mark = true
             this.deal(e, this.damage * 2, gold)
           }
-      p.x += 14 * this.dir.x
-      p.y += 14 * this.dir.y
-      within(p)
     }
+    d.distance += segment
+    if (d.t < 1) return
+    this.dash = undefined
+    this.landing = 0.15
+    this.land(d.perfect)
+  }
+  private land(perfect: boolean) {
+    const r = this.run,
+      p = this.p
     if (this.g[2] === 0) this.area(p, 105, 1.5, red, 72)
     if (this.g[2] === 3) {
       this.field('water', p, 92, 3)
@@ -627,14 +670,8 @@ export class World {
       r.heal(4)
     }
     this.sparks(p, ice, 12)
-    this.revive(2.5)
-    if (danger) {
+    if (perfect) {
       if (this.g[2] === 10) this.area(p, 1500, 3, violet)
-      r.perfect++
-      this.cd.dash *= 0.45
-      this.perfect = 0.38
-      this.iframes = 0.52
-      this.say('完美瞬身', 0.85)
       this.area(p, 169, 1.9, ice, 20)
       this.sound('bell')
     }
@@ -700,7 +737,7 @@ export class World {
       this.effect('ring', this.p, gold, 320, 0.6)
       this.sound('bell')
     }
-    if (r.skills.express && this.reserve > 0 && (this.expressCD -= dt) <= 0) {
+    if (this.still <= 0 && r.skills.express && this.reserve > 0 && (this.expressCD -= dt) <= 0) {
       this.letters(3, 2)
       this.expressCD = 1
     }
@@ -719,7 +756,7 @@ export class World {
       p = this.p
     this.tick++
     if (r.items[14] && this.tick % 16 === 0) r.heal(3 * r.items[14])
-    if (r.skills.mail && this.tick % 6 === 0) {
+    if (this.still <= 0 && r.skills.mail && this.tick % 6 === 0) {
       this.letters(3, 0.9)
       if (r.skills.retinue) this.letters(this.friends, 2)
     }
@@ -897,7 +934,8 @@ export class World {
       if (e) {
         this.attackCD = r.interval
         this.aim = angle(p, e)
-        this.face = e.x < p.x ? -1 : 1
+        this.swing = 0.21
+        if (!this.dash && this.pace < 0.12) this.face = e.x < p.x ? -1 : 1
         this.shoot(p, e, this.damage, e)
         this.count++
         if (r.skills.lightning && this.count % 4 === 0) this.lightning()
@@ -923,7 +961,7 @@ export class World {
         }
       }
     }
-    if (this.paperCD <= 0 && this.friends) {
+    if (this.still <= 0 && this.paperCD <= 0 && this.friends) {
       this.paperCD = (this.g[3] === 8 ? 0.702 : 1.08) * (this.reserve > 0 ? 0.55 : 1)
       for (let i = 0; i < this.friends; i++) {
         const q = this.paper(i),
@@ -946,7 +984,7 @@ export class World {
       s.y += Math.sin(s.a) * dt * s.v
       if (s.bad) {
         if (dist(s, p) < 16) {
-          this.take(s.power, s.power === 11 ? '蒙面乘客的鬼雾' : '引雾尸的鬼雾')
+          this.take(s.power * this.enemyDamage, s.power === 11 ? '蒙面乘客的鬼雾' : '引雾尸的鬼雾')
           s.time = 0
         }
         continue
@@ -962,6 +1000,9 @@ export class World {
         }
     }
     this.shots = this.shots.filter((s) => s.time > 0)
+  }
+  private get enemyDamage() {
+    return 1 + 0.2 * this.run.pressure
   }
   private moveEnemies(dt: number) {
     const p = this.p,
@@ -1008,15 +1049,17 @@ export class World {
         }
       }
       if (((e.kind !== 2 && e.kind !== 9) || d > 175) && d > e.r + 5) {
-        e.x += Math.cos(a) * dt * e.v * slow * (e.kind === 6 && d < 105 ? 1.57 : 1)
-        e.y += Math.sin(a) * dt * e.v * slow * (e.kind === 6 && d < 105 ? 1.57 : 1)
+        const step = dt * e.v * slow * (1 + 0.14 * r.pressure) * (e.kind === 6 && d < 105 ? 1.57 : 1)
+        e.x += Math.cos(a) * step
+        e.y += Math.sin(a) * step
       }
       if (e.kind === 4 && d < 55) {
         e.hp = 0
         this.field('danger', e, 75, 0.84, foes[4].hit)
         continue
       }
-      if (dist(p, e) < e.r + 9) this.take(foes[e.kind].hit * (e.elite ? 1.4 : 1), foes[e.kind].name)
+      if (dist(p, e) < e.r + 9)
+        this.take(foes[e.kind].hit * this.enemyDamage * (e.elite ? 1.4 : 1), foes[e.kind].name)
       // Symmetric separation, capped crowd size and early axis rejection.
       for (let j = 0; j < i; j++) {
         const b = this.enemies[j],
@@ -1035,6 +1078,39 @@ export class World {
       within(e)
     }
     this.enemies = this.enemies.filter((e) => e.hp > 0)
+  }
+  private movePlayer(dt: number, x: number, y: number) {
+    const p = this.p,
+      v = this.velocity,
+      input = Math.hypot(x, y)
+    const moving = input > 0.07
+    const target = moving ? (this.run.speed * (this.still > 0 ? 0.6 : 1)) / Math.max(1, input) : 0
+    const blend = 1 - Math.exp(-dt * (moving ? 21 : 32))
+    // Keep tracking the stick during the dash. The new direction takes over at touchdown.
+    v.x += (x * target - v.x) * blend
+    v.y += (y * target - v.y) * blend
+    if (!moving && Math.hypot(v.x, v.y) < 1) v.x = v.y = 0
+    if (this.dash) this.dashStep(dt)
+    else {
+      if (moving) {
+        this.dir.x = x / input
+        this.dir.y = y / input
+        if (Math.abs(v.x) > 14) this.face = Math.sign(v.x)
+      }
+      const dx = v.x * dt,
+        dy = v.y * dt
+      if (Math.abs(p.x + dx) > edge) v.x = 0
+      if (Math.abs(p.y + dy) > edge) v.y = 0
+      p.x += dx
+      p.y += dy
+      within(p)
+      const speed = Math.hypot(v.x, v.y)
+      this.pace = Math.min(1, speed / this.run.speed)
+      this.stride += speed * dt * 0.1
+    }
+    const follow = 1 - Math.exp(-dt * 17)
+    this.camera.x += (p.x - this.camera.x) * follow
+    this.camera.y += (p.y - this.camera.y) * follow
   }
   private clearWave() {
     const r = this.run
@@ -1064,7 +1140,7 @@ export class World {
     this.freeze -= dt
     this.reserve -= dt
     this.time += dt
-    r.elapsed += dt
+    r.advance(dt)
     this.left -= dt
     this.cd.dash -= dt
     this.cd.calm -= dt
@@ -1072,17 +1148,11 @@ export class World {
     this.iframes -= dt
     this.hurt -= dt
     this.perfect -= dt
-    this.still -= dt
-    const speed = Math.hypot(x, y)
-    this.walking = speed > 0.07
-    if (this.walking) {
-      this.dir = { x: x / speed, y: y / speed }
-      const amt = dt * r.speed * Math.min(1, speed) * (this.still > 0 ? 0.6 : 1)
-      p.x += this.dir.x * amt
-      p.y += this.dir.y * amt
-      within(p)
-      if (Math.abs(x) > 0.1) this.face = Math.sign(x)
-    }
+    this.still = this.still - dt < 1e-8 ? 0 : this.still - dt
+    this.swing = Math.max(0, this.swing - dt)
+    this.cast = Math.max(0, this.cast - dt)
+    this.landing = Math.max(0, this.landing - dt)
+    this.movePlayer(dt, x, y)
     this.revive(dt * 1.08)
     if (this.closing) return
     this.director(dt)
@@ -1092,7 +1162,7 @@ export class World {
       if (f.kind === 'danger' && f.t <= 0) {
         if (dist(f, p) < f.r)
           this.take(
-            f.power,
+            f.power * this.enemyDamage,
             f.power === 13 ? '腐囊爆裂' : f.power === 16 ? '红衣乘客' : '借声鬼的敲门声',
           )
         this.effect('burst', f, red, f.r, 0.35)

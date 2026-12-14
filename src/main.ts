@@ -1,4 +1,13 @@
-import { keys as talentIds, talents, entry, category, recipes, tones, type Talent } from './talents.ts'
+import {
+  keys as talentIds,
+  talents,
+  talentInfo,
+  entry,
+  category,
+  recipes,
+  tones,
+  type Talent,
+} from './talents.ts'
 import './style.css'
 import {
   partCount,
@@ -15,8 +24,8 @@ import {
 } from './data.ts'
 import { files, notes, records, bargains, debrief, inscription } from './case.ts'
 import { Run } from './run.ts'
-import { World, type Command } from './world.ts'
-import { draw, resize, ready } from './render.ts'
+import { World, calmDuration, type Command } from './world.ts'
+import { capturePose, draw, resize, ready } from './render.ts'
 import { audio } from './audio.ts'
 import { icon } from './icons.ts'
 import logo from '../assets/logo.webp'
@@ -122,7 +131,7 @@ function title() {
  ${primary(resume ? 'resume' : 'new', resume ? '继续游戏' : '开始游戏')}
  <div class="links">${resume ? btn('new', icon('roll') + '新游戏') : ''}${btn('guide', icon('scroll') + '玩法指引')}${btn('book', icon('book') + '总部档案')}</div>
  </div></div>
- <div class="version">V 0.3.0　·　非官方同人</div>`,
+ <div class="version">V 0.4.0　·　非官方同人</div>`,
   )
   apply()
 }
@@ -166,7 +175,7 @@ function role(i: number) {
     `<div class="agent-ring"></div>${portrait(i + 9)}<aside>${h.name}<small>${h.role}</small></aside>`
   el('preview').style.setProperty('--t', h.color)
   el('roleinfo').innerHTML =
-    `<h3>${h.style}</h3><p class="bio">${h.bio}</p><p class="skilltext"><b>${icon(h.icon)} ${h.skill}</b>　${h.ability}</p><div class="row"><span>${icon('heart')} 生命 ${h.hp}</span><span>${icon('blade')} 攻击 ${h.attack}</span><span>${icon(pieces[h.gear].icon)} ${pieces[h.gear].name}</span></div>`
+    `<h3>${h.style}</h3><p class="bio">${h.bio}</p><p class="skilltext"><b>${icon(h.icon)} ${h.skill}</b>　冷却 ${h.cd} 秒。${h.ability}</p><div class="row"><span>${icon('heart')} 生命 ${h.hp}</span><span>${icon('blade')} 攻击 ${h.attack}</span><span>${icon(pieces[h.gear].icon)} ${pieces[h.gear].name}</span></div>`
 }
 function dialog(key: string, name: string, html: string, footer = '') {
   resetInput()
@@ -228,10 +237,11 @@ function guide() {
     '玩法指引',
     `
  <h3>一 · 调查大昌市</h3><p>拖动${settings.swap ? '右' : '左'}侧屏幕移动，自动攻击最近敌人。共两章十波。普通波撑到倒计时结束，收集黄金购买补给。每次休整降低 16 点复苏，受伤后可付费治疗。第五波限时 75 秒，关押借声鬼后回满生命，可带着构筑继续调查或提前结案。</p>
- <h3>击溃升级</h3><p>击溃 12 只鬼奴触发首次升级。之后每级多需 10 只，上限 90 只。进度跨波保留。战斗暂停时从三项中免费选一项，每波可以免费换一批。达到 3 级后，下一次升级会出现本角色的专属能力。集齐两项指定能力，后续升级可选融合技。键盘可按 1、2、3 选择。</p>
+ <h3>击溃升级</h3><p>战斗满 18 秒且击溃 24 只鬼奴后首次升级。之后每级多需 20 只，最多 180 只。两次选卡至少间隔 30 秒，以后每级再多 3 秒，最长 48 秒。超额击溃与等待时间跨波保留。战斗暂停时从三项中免费选一项，每波可以免费换一批。达到 3 级后，下一次升级会出现本角色的专属能力。集齐两项指定能力，后续升级可选融合技。键盘可按 1、2、3 选择。</p>
+ <h3>属性成长</h3><p>战斗越久，鬼奴的生命、移速和伤害越高。八项基础强化也会逐渐增强，已选的每层都能成长。箭头左侧为当前每层效果，右侧为上限。战斗满 400 秒达到上限，直接进入第二章从一半强度开始。暂停、选卡和休整时不计时。</p>
  <h3>总部补给</h3><p>急救包一次恢复 40 生命，同场再次治疗多花 20 金。护身符每次提供下一波 1 层护盾，每场限购 2 次。商品价格随波次上涨，锁定可保留商品，不能锁定价格。点商品查看详情，刷新只更换未锁定商品。第三波起可能出现红框禁物，每种本局限购一次，红字是代价。</p>
  <h3>二 · 瞬身与技能</h3><p>沿移动方向瞬身，短暂无敌。贴近敌人或在红圈爆发前瞬身可触发反击，返还部分冷却。技能会增加 11 点复苏。听到第三次叩门，立刻离开红圈！</p>
- <h3>三 · 复苏与压制</h3><p>复苏随时间、受伤和施术上涨。30% 起增伤并减速敌人，70% 起伤害 +110%、暴击 +25%，受到的伤害也增加 30%。普攻暴击率超出 100% 的部分转为暴击倍率。复苏达到 100% 将震荡全场、当前生命减半，复苏回到 40%。点按「压制」降低 35 点，短暂停攻。</p>
+ <h3>三 · 复苏与压制</h3><p>复苏随时间、受伤和施术上涨。30% 起增伤并减速敌人，70% 起伤害 +110%、暴击 +25%，受到的伤害也增加 30%。普攻暴击率超出 100% 的部分转为暴击倍率。复苏达到 100% 将震荡全场、当前生命减半，复苏回到 40%。点按「压制」降低 35 点。接下来 ${calmDuration} 秒无法普攻、施术或让纸人发起齐射，仍能移动和瞬身，场上已有的效果继续生效。</p>
  <h3>四 · 拼图与死机</h3><p>补给时点按「域、攻、影、核」切换装备。成对拼图带来共鸣，第四波起会让厉鬼死机，复苏锁定至 85%，稳定增伤 85%，免受复苏惩罚。失去组合将解除死机。</p>
  <h3>五 · 人皮纸</h3><p>第二波和第七波过后可以选一笔交易。签名后代价立即生效，无法反悔。是否签过字会影响最终的调查报告。</p>
  <h3>六 · 灵异公交</h3><p>第二章响起提示音时，沿青色箭头走入亮圈，留到倒计时结束。成功验票可回复 7 点生命并获得 12 黄金。红色车道出现时上下移动躲避。第十波限时 90 秒，须在这波验票两次，才能彻底压制报站鬼。验票失败会有下一次机会。</p>
@@ -354,7 +364,7 @@ function showCards() {
   app.inert = true
   const choices = w.options()
   overlay.innerHTML = `<section class="ascend" role="dialog" aria-modal="true" aria-label="灵异升级">
-    <header>${decor('灵异升级')}<div>等级 <b>${r.level} → ${r.level + 1}</b>　·　免费选取一项</div></header>
+    <header>${decor('灵异升级')}<div>等级 <b>${r.level} → ${r.level + 1}</b>　·　免费三选一</div>${choices.some((k) => category(k) === '强化') ? '<div class="growth-note">每层强化的当前效果 → 上限</div>' : ''}</header>
     <div class="draw">${choices
       .map((k, i) => {
         const t = entry(k),
@@ -363,7 +373,7 @@ function showCards() {
           link = connection(k, r)
         return btn(
           'pick' + i,
-          `${art(t.art)}<span class="power"><strong>${t.name}<small>${tag}${count ? ' · ' + (count + 1) + '层' : ''}</small></strong><span>${t.info}</span>${link ? '<em>' + link + '</em>' : ''}</span><kbd>${i + 1}</kbd>`,
+          `${art(t.art)}<span class="power"><strong>${t.name}<small>${tag}${count ? ' · ' + (count + 1) + '层' : ''}</small></strong><span>${talentInfo(k, r.bonuses)}</span>${link ? '<em>' + link + '</em>' : ''}</span><kbd>${i + 1}</kbd>`,
           'talent ' + tag,
         )
       })
@@ -430,6 +440,7 @@ async function start(battle?: ReturnType<World['snapshot']>) {
     )
   audio.sound('bell')
   resize()
+  capturePose(world)
   draw(world, settings.shake)
   hud()
   if (world.upgrading) showCards()
@@ -440,8 +451,11 @@ function hud() {
   el('timer').textContent = clock(Math.ceil(Math.max(0, w.left)))
   el('cash').textContent = '' + r.gold
   el('lv').textContent = 'Lv.' + r.level
+  const waiting = r.progress >= r.need && r.wait > 0
   el('growth').style.width = Math.min(100, (100 * r.progress) / r.need) + '%'
-  el('quota').textContent = r.progress + ' / ' + r.need
+  el('quota').textContent = waiting
+    ? '选卡倒计时 ' + Math.ceil(r.wait) + '秒'
+    : r.progress + ' / ' + r.need
   el('hp').style.width = (100 * r.hp) / r.max + '%'
   el('hpVal').textContent = Math.ceil(r.hp) + ' / ' + r.max
   el('rev').style.width = r.rev + '%'
@@ -460,7 +474,7 @@ function hud() {
         : w.time < 7 && w.time > 3 && r.wave === 1
           ? '右侧技能可点按 · 瞬身躲开红圈'.replace('右', settings.swap ? '左' : '右')
           : r.wave === 1 && r.level === 1 && w.time >= 7 && w.time < 10
-            ? '击溃 12 只鬼奴 · 免费三选一'
+            ? '击溃 24 只 · 满 18 秒选卡'
             : r.rev >= 90 && !r.locked
               ? '即将失控 · 可压制'
               : ''
@@ -468,9 +482,16 @@ function hud() {
     const b = el(k),
       cd = w.cd[k],
       max = k === 'dash' ? w.dashMax : k === 'skill' ? w.skillMax : 12
-    b.style.setProperty('--cd', Math.max(0, cd / max) * 360 + 'deg')
-    b.classList.toggle('cool', cd > 0)
-    b.querySelector('em')!.textContent = cd > 0 ? (cd < 1 ? cd.toFixed(1) : '' + Math.ceil(cd)) : ''
+    const blocked = k === 'skill' && w.still > 0
+    b.style.setProperty('--cd', Math.min(1, Math.max(0, cd / max)) * 360 + 'deg')
+    b.classList.toggle('cool', cd > 0 || blocked)
+    b.querySelector('em')!.textContent = blocked
+      ? '停攻'
+      : cd > 0
+        ? cd < 1
+          ? cd.toFixed(1)
+          : '' + Math.ceil(cd)
+        : ''
     if (k === 'calm' && r.locked) {
       b.classList.add('locked')
       b.querySelector('span')!.textContent = '死机'
@@ -492,13 +513,13 @@ function inventory() {
   dialog(
     'build',
     '当前构筑',
-    `<h3>${r.base.name} · ${r.base.role}　Lv.${r.level}</h3><p>生命 ${Math.ceil(r.hp)} / ${r.max}　护甲 ${r.armor}　移速 ${Math.floor(r.speed)}<br>基础攻击 ${Math.round(r.attack)}　攻速 ${(1 / r.interval).toFixed(1)} 次 / 秒　基础暴击 ${Math.round(r.crit * 100)}%<br>鬼域半径 ${r.radius}　升级进度 ${r.progress} / ${r.need}${r.items[15] ? '　存金增伤 ' + Math.round(r.savings * 100) + '%' : ''}</p>` +
+    `<h3>${r.base.name} · ${r.base.role}　Lv.${r.level}</h3><p>生命 ${Math.ceil(r.hp)} / ${r.max}　护甲 ${r.armor}　移速 ${Math.floor(r.speed)}<br>基础攻击 ${Math.round(r.attack)}　攻速 ${(1 / r.interval).toFixed(1)} 次 / 秒　基础暴击 ${Math.round(r.crit * 100)}%<br>鬼域半径 ${r.radius}　强化成长 ${Math.floor(r.pressure * 100)}%<br>升级进度 ${r.progress} / ${r.need}　${r.wait ? '还需 ' + Math.ceil(r.wait) + ' 秒' : '时间已满足'}${r.items[15] ? '　存金增伤 ' + Math.round(r.savings * 100) + '%' : ''}</p>` +
       '<h3>本局升级</h3>' +
       (talentIds
         .filter((k) => r.skills[k])
         .map(
           (k) =>
-            `<div class="learned">${art(entry(k).art)}<p><b>${entry(k).name} × ${r.rank(k)}</b>　${category(k)}<br>${entry(k).info}</p></div>`,
+            `<div class="learned">${art(entry(k).art)}<p><b>${entry(k).name} × ${r.rank(k)}</b>　${category(k)}<br>${talentInfo(k, r.bonuses)}</p></div>`,
         )
         .join('') || '<p>尚未升级</p>') +
       '<h3>灵异拼图</h3>' +
@@ -879,16 +900,18 @@ function frame(now: number) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
   last = now
   if (active()) {
-    if (world.stop > 0) world.stop -= dt
+    if (world.stop > 0 && !world.dash) world.stop -= dt
     else {
+      world.stop = 0
       acc += dt * (world.perfect > 0 ? 0.56 : 1)
       const [x, y] = vec()
       while (acc >= 1 / 60 && !world.over && !world.upgrading) {
+        capturePose(world)
         world.step(1 / 60, x, y)
         acc -= 1 / 60
       }
     }
-    draw(world, settings.shake)
+    draw(world, settings.shake, Math.min(1, acc * 60))
     if ((ui += dt) > 0.065) {
       hud()
       ui = 0

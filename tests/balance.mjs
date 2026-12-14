@@ -1,6 +1,6 @@
 import { World } from '../src/world.ts'
 import { Run } from '../src/run.ts'
-export function play(role, mode = 1, verbose = false, second = false) {
+export function play(role, mode = 1, verbose = false, second = false, summary) {
   const run = new Run(role, second)
   let wins = 0,
     log = []
@@ -8,6 +8,7 @@ export function play(role, mode = 1, verbose = false, second = false) {
     const w = new World(run)
     for (let i = 0; i < 5700 && !w.over; i++) {
       if (w.upgrading) {
+        summary?.choices.push(run.elapsed)
         const picks = w.options()
         const preferred = run.hp < run.max * 0.45 ? ['heart', 'fang'] : []
         const index = picks.findIndex((k) => preferred.includes(k))
@@ -45,6 +46,7 @@ export function play(role, mode = 1, verbose = false, second = false) {
         w.action('dash', x, y)
       w.step(1 / 60, x, y)
     }
+    if (!w.over) throw new Error('Simulation exceeded the wave limit')
     const record = [
       wave,
       Math.ceil(run.hp),
@@ -67,6 +69,7 @@ export function play(role, mode = 1, verbose = false, second = false) {
     if (run.gold > 100) run.service('ward')
     run.next()
   }
+  if (summary) Object.assign(summary, { wins, log })
   if (verbose) console.log(log)
   return wins
 }

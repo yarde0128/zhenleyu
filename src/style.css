@@ -2251,6 +2251,11 @@ details[open] summary:after {
   color: var(--gold);
   font: 600 19px Georgia;
 }
+.ascend .growth-note {
+  font: 12px/1.5 system-ui;
+  letter-spacing: 0.04em;
+  color: #9fc5bf;
+}
 .ascend .decor {
   font-size: clamp(30px, 9vw, 44px);
   margin-bottom: 10px;
@@ -2355,6 +2360,9 @@ details[open] summary:after {
 .power em {
   font: 12px/1.35 system-ui;
   color: #efc785;
+}
+.power > span {
+  text-wrap: pretty;
 }
 .talent kbd {
   display: none;
@@ -2609,10 +2617,25 @@ details[open] summary:after {
     align-items: center;
     gap: 18px;
     font-size: 12px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
   }
   .ascend .decor {
     font-size: 24px;
     margin-bottom: 0;
+  }
+  @media (max-width: 680px) {
+    .ascend header {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 0 18px;
+    }
+    .ascend .decor {
+      grid-row: span 2;
+    }
+    .power > span {
+      text-wrap: balance;
+    }
   }
   .draw {
     margin: 10px auto;

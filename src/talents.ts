@@ -1,4 +1,36 @@
 // These IDs are saved in the player's run. Keep the IDs stable across releases.
+// One row per four seconds of combat. Card text and combat use the same rounded bonuses.
+export const growth = Array.from({ length: 101 }, (_, stage) => {
+  const scale = 0.5 + stage / 100
+  const percent = (n: number) => Math.round(n * scale * 10) / 10
+  return {
+    force: percent(12),
+    haste: percent(15),
+    focus: percent(9),
+    heart: Math.round(16 * scale),
+    plate: Math.round(4 * scale),
+    stride: percent(9),
+    dash: percent(10),
+    reach: Math.round(20 * scale),
+    domain: percent(8),
+    insight: percent(12),
+  }
+})
+type Bonuses = (typeof growth)[number]
+function describe(b: Bonuses, cap = growth[100]) {
+  const gain = (n: number, max: number, unit = '%') => n + unit + (n < max ? ' → ' + max + unit : '')
+  return {
+    force: '伤害 +' + gain(b.force, cap.force),
+    haste: '攻速 +' + gain(b.haste, cap.haste),
+    focus: '普攻暴击率 +' + gain(b.focus, cap.focus),
+    heart: '生命上限 +' + gain(b.heart, cap.heart, '') + '，同量回血',
+    plate: '护甲 +' + gain(b.plate, cap.plate, ''),
+    stride: '移速 +' + gain(b.stride, cap.stride) + '，瞬身冷却缩短 ' + gain(b.dash, cap.dash),
+    reach: '鬼域半径 +' + gain(b.reach, cap.reach, '') + '，域内增伤 ' + gain(b.domain, cap.domain),
+    insight: '技能冷却缩短 ' + gain(b.insight, cap.insight),
+  }
+}
+const initial = describe(growth[0])
 export type Art = {
   name: string
   art: number
@@ -8,14 +40,14 @@ export type Art = {
   needs?: readonly string[]
 }
 export const talents = {
-  force: { name: '血印', art: 0, info: '伤害 +12%', limit: Infinity },
-  haste: { name: '疾袭', art: 1, info: '攻击速度 +15%', limit: Infinity },
-  focus: { name: '洞察', art: 15, info: '普攻暴击率 +9%', limit: Infinity },
-  heart: { name: '养魂', art: 4, info: '生命上限 +16，立即回复 16 点生命', limit: Infinity },
-  plate: { name: '金身', art: 5, info: '护甲 +4', limit: Infinity },
-  stride: { name: '缩地', art: 14, info: '移速 +9%，瞬身冷却缩短 10%', limit: 3 },
-  reach: { name: '扩域', art: 11, info: '鬼域半径 +20，域内敌人多受 8% 伤害', limit: Infinity },
-  insight: { name: '回响', art: 2, info: '主动技能冷却缩短 12%', limit: 3 },
+  force: { name: '血印', art: 0, info: initial.force, limit: Infinity },
+  haste: { name: '疾袭', art: 1, info: initial.haste, limit: Infinity },
+  focus: { name: '洞察', art: 15, info: initial.focus, limit: Infinity },
+  heart: { name: '养魂', art: 4, info: initial.heart, limit: Infinity },
+  plate: { name: '金身', art: 5, info: initial.plate, limit: Infinity },
+  stride: { name: '缩地', art: 14, info: initial.stride, limit: 3 },
+  reach: { name: '扩域', art: 11, info: initial.reach, limit: Infinity },
+  insight: { name: '回响', art: 2, info: initial.insight, limit: 3 },
   lightning: {
     name: '引雷',
     art: 3,
@@ -79,7 +111,7 @@ export const talents = {
   chime: {
     name: '丧钟二响',
     art: 2,
-    info: '停摆 3 秒后，再次震击全场，造成 600% 伤害',
+    info: '停摆 4 秒后，再次震击全场，造成 600% 伤害',
     limit: 1,
     hero: 2,
   },
@@ -94,6 +126,9 @@ export const talents = {
 export type Talent = keyof typeof talents
 export const keys = Object.keys(talents) as Talent[]
 export const entry = (id: Talent): Art => talents[id]
+export function talentInfo(id: Talent, bonuses: Bonuses) {
+  return id in initial ? describe(bonuses)[id as keyof typeof initial] : entry(id).info
+}
 export const recipes = keys
   .filter((k) => entry(k).needs)
   .map((k) => ({ id: k, needs: entry(k).needs as readonly Talent[] }))

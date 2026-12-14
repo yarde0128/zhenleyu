@@ -99,8 +99,14 @@ with sync_playwright() as p:
     touch("Start", [(84, 680)])
     touch("Move", [(120, 680)])
     advance(7)
+    start_x = page.evaluate("actor.x")
     touch("Start", [(120, 680), (332, 755)])
-    advance(2)
+    advance(1)
+    mid_x = page.evaluate("actor.x")
+    snap("dash-trail")
+    advance(1)
+    end_x = page.evaluate("actor.x")
+    assert start_x < mid_x < start_x + 112 <= end_x, (start_x, mid_x, end_x)
     assert text("#dash em")
     snap("multi")
     touch("End", [])
@@ -128,6 +134,15 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     assert text("#timer") == timer and text(".draw") == hand
     snap("level3")
+    if page.locator(".talent.强化").count():
+        assert "当前效果" in text(".ascend header")
+        assert "→" in text(".talent.强化 >> nth=0")
+    for width, height in [(320, 568), (568, 320), (844, 390), (390, 844)]:
+        page.set_viewport_size({"width": width, "height": height})
+        snap("cards" + str(width))
+        assert page.locator(".talent").evaluate_all(
+            "cards => cards.every(c => c.getBoundingClientRect().left>=0 && c.getBoundingClientRect().right<=innerWidth && c.scrollWidth<=c.clientWidth+1)"
+        )
     click("redraw")
     newhand = text(".draw")
     assert hand != newhand
@@ -338,5 +353,16 @@ with sync_playwright() as p:
     click("retry")
     scene("play")
     assert "第一波" in text(".time")
+    advance(15)
+    page.keyboard.press("q")
+    page.keyboard.press("e")
+    advance(3)
+    assert text("#skill em") == "停攻"
+    snap("calm")
+    advance(20)
+    assert not text("#skill em")
+    page.keyboard.press("e")
+    advance(2)
+    assert int(text("#skill em")) >= 10
     print("Browser checks complete", errors)
     assert not errors
