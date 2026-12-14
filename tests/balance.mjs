@@ -1,7 +1,8 @@
 import { World } from '../src/world.ts'
+import { partCount } from '../src/data.ts'
 import { Run } from '../src/run.ts'
-export function play(role, mode = 1, verbose = false, second = false, summary) {
-  const run = new Run(role, second)
+export function play(role, mode = 1, verbose = false, summary) {
+  const run = new Run(role)
   let wins = 0,
     log = []
   for (let wave = run.wave; wave <= 10; wave++) {
@@ -61,12 +62,21 @@ export function play(role, mode = 1, verbose = false, second = false, summary) {
     wins++
     if (wave === 10) break
     if (wave === 5) run.shop()
+    if (summary) {
+      const piece = run.offers.find((o) => o.id < partCount)
+      summary.shops.push({
+        wave,
+        piece: piece?.id ?? null,
+        match: !!piece && run.owned.includes(piece.id ^ 1),
+      })
+    }
     if (run.prompt) run.accept(-1)
     if (run.hp < run.max * 0.55) run.service('heal')
     if (run.owned.length < 4) run.buy(0)
     for (const n of [2, 3]) run.buy(n)
     if (run.hp < run.max * 0.8) run.service('heal')
     if (run.gold > 100) run.service('ward')
+    if (summary && run.bond.length) summary.firstPair ??= wave
     run.next()
   }
   if (summary) Object.assign(summary, { wins, log })

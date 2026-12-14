@@ -71,14 +71,19 @@ with sync_playwright() as p:
     click("toggle:shake")
     click("close")
     click("new")
-    for width, height in [(320, 568), (375, 667), (390, 844)]:
+    for width, height in [(320, 568), (375, 667), (844, 390), (390, 844)]:
         page.set_viewport_size({"width": width, "height": height})
-        for tab in ["file1", "file0"]:
-            click(tab)
-            assert page.locator('[data-a="select"]').evaluate(
-                "e=>e.getBoundingClientRect().bottom<=innerHeight"
-            ), (width, tab)
+        assert page.locator(".case-route li").count() == 2
+        assert not page.locator('[data-a^="file"], .case-route button').count()
+        assert page.locator('[data-a="select"]').evaluate(
+            "e=>e.getBoundingClientRect().bottom<=innerHeight"
+        ), width
+        snap("route" + str(width))
     click("select")
+    for i, name in enumerate(["血痕", "引灯", "钟阵", "点名"]):
+        click("role" + str(i))
+        assert name in text("#roleinfo")
+        snap("role" + str(i))
     click("role1")
     click("start")
     scene("play")
@@ -170,10 +175,12 @@ with sync_playwright() as p:
     # Separate store fixture for healing, ward limit, refreshed prices and save boundaries.
     original = page.evaluate("JSON.parse(localStorage['zy1:run'])")
     assert original["level"] >= 2 and original["skills"]
+    assert sum(o["id"] < 12 for o in original["offers"]) <= 1
+    original["offers"][0] = dict(id=3, sold=False, locked=False)
     click("leave")
     page.evaluate(
         's=>localStorage.setItem("zy1:run",JSON.stringify(s))',
-        dict(original, gold=400, hp=15),
+        dict(original, version=4, gold=400, hp=15),
     )
     click("resume")
     click("heal")
@@ -189,8 +196,10 @@ with sync_playwright() as p:
     click("slot2")
     snap("equip")
     click("equip:2:3")
+    assert "30%" in text(".resonance")
     click("refresh")
     saved = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert saved["version"] == 5
     assert saved["offers"][1]["locked"] and saved["gear"][2] == 3 and saved["store"]
     page.reload(wait_until="networkidle")
     snap("resume")
@@ -237,6 +246,7 @@ with sync_playwright() as p:
         hp=94,
         items=[0, 3, 2, 3, 1, 0, 0, 0, 1],
     )
+    assert "↓" in text("#revVal") and "压制" in text("#calm")
     battle(46)
     snap("boss")
     page.locator("#skill").tap()
@@ -273,12 +283,17 @@ with sync_playwright() as p:
     assert "旧街结案" in text(".result")
     click("title")
     click("new")
-    click("file1")
     click("select")
     click("role3")
     click("start")
     scene("play")
-    assert "第六波" in text(".time") and "死机" in text(".status")
+    assert "第一波" in text(".time") and "复苏" in text("#revVal")
+    assert "压制" in text("#calm")
+    advance(6)
+    page.locator("#skill").tap()
+    advance(2)
+    snap("pursuit")
+    assert "点名" in text("#skill") and int(text("#skill em")) == 12
     page.reload(wait_until="networkidle")
     page.evaluate(
         's=>localStorage.setItem("zy1:run",JSON.stringify(s))',
@@ -339,7 +354,9 @@ with sync_playwright() as p:
     scene("play")
     page.reload(wait_until="networkidle")
     load(
-        wave=5,
+        version=4,
+        arrival=6,
+        wave=10,
         store=False,
         hp=1,
         wards=0,
@@ -347,12 +364,15 @@ with sync_playwright() as p:
         gear=[2, -1, -1, -1],
         items=[0] * 17,
     )
+    assert "第十波" in text(".time")
     battle(1100)
     scene("result")
     assert "行动中断" in text(".result")
     click("retry")
     scene("play")
     assert "第一波" in text(".time")
+    fresh = page.evaluate("JSON.parse(localStorage['zy1:run'])")
+    assert fresh["arrival"] == fresh["wave"] == 1 and len(fresh["owned"]) == 1
     advance(15)
     page.keyboard.press("q")
     page.keyboard.press("e")
@@ -364,5 +384,13 @@ with sync_playwright() as p:
     page.keyboard.press("e")
     advance(2)
     assert int(text("#skill em")) >= 10
+    for role, name in [(0, "血痕"), (2, "钟阵")]:
+        page.reload(wait_until="networkidle")
+        load(hero=role, wave=1, store=False, gear=[-1] * 4, owned=[], skills={}, rev=0)
+        advance(6)
+        page.locator("#skill").tap()
+        advance(2)
+        assert name in text("#skill") and int(text("#skill em")) >= 10
+        snap("cast" + str(role))
     print("Browser checks complete", errors)
     assert not errors

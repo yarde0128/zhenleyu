@@ -546,32 +546,53 @@ small {
   color: var(--gold);
   letter-spacing: 0.12em;
 }
-.d-tabs {
+.case-route {
   display: flex;
+  align-items: center;
+  list-style: none;
+  padding: 0;
   margin: clamp(16px, 4vh, 35px) 0 14px;
-  gap: 12px;
+  gap: 8px;
 }
-.d-tabs button {
+.case-route::before {
+  content: '→';
+  color: var(--gold);
+  opacity: 0.75;
+}
+.case-route li {
   flex: 1;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
   padding: 13px 0;
-  flex-direction: column;
-  gap: 4px;
-  background: #09141ac9;
-  border: 1px solid #ddb67b40;
+  gap: 4px 10px;
   color: var(--dim);
 }
-.d-tabs button b {
+.case-route li span {
+  grid-row: span 2;
+  color: inherit;
+  min-width: 1.9em;
+  text-align: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 14px/1.9 monospace;
+}
+.case-route li b {
   font:
     21px Ma,
     serif;
 }
-.d-tabs .current {
-  outline: 0;
-  background: linear-gradient(110deg, #803123ab, #381915aa);
+.case-route li:first-child {
+  order: -1;
+  color: var(--gold);
+}
+.case-route li:first-child span {
   color: var(--paper);
+  background: #803123;
   border-color: #d9a063;
 }
-.d-tabs small {
+.case-route small {
   font: 12px system-ui;
   letter-spacing: 0.09em;
   color: inherit;
@@ -824,10 +845,10 @@ small {
     font-size: 24px;
     margin: 8px 0;
   }
-  .d-tabs {
+  .case-route {
     margin: 8px 0;
   }
-  .d-tabs button {
+  .case-route li {
     padding: 8px 0;
   }
   .casefoot small {
@@ -858,7 +879,7 @@ small {
   .casepage header span {
     font-size: 13px;
   }
-  .d-tabs button b {
+  .case-route li b {
     font-size: 17px;
   }
   .casefoot small {
@@ -899,7 +920,14 @@ small {
   .casepage header span {
     font-size: 13px;
   }
-  .d-tabs button b {
+  .case-route li {
+    display: flex;
+    flex-direction: column;
+  }
+  .case-route li span {
+    display: none;
+  }
+  .case-route li b {
     font-size: 16px;
   }
   .casefoot small {
@@ -1387,10 +1415,6 @@ details[open] summary:after {
 }
 .cool .icon {
   opacity: 0.18;
-}
-.locked {
-  filter: sepia(1);
-  opacity: 0.65;
 }
 .swap .pad {
   right: max(8vw, var(--side));

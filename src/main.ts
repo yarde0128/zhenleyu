@@ -23,7 +23,7 @@ import {
   chapter,
 } from './data.ts'
 import { files, notes, records, bargains, debrief, inscription } from './case.ts'
-import { Run } from './run.ts'
+import { Run, pairSlow, pieceChance } from './run.ts'
 import { World, calmDuration, type Command } from './world.ts'
 import { capturePose, draw, resize, ready } from './render.ts'
 import { audio } from './audio.ts'
@@ -33,7 +33,6 @@ const el = (id: string) => document.getElementById(id)!
 const app = el('app'),
   overlay = el('overlay'),
   stage = el('stage')
-let route = 0
 type Scene = 'dossier' | 'title' | 'select' | 'play' | 'shop' | 'result'
 let scene: Scene = 'title',
   modal = '',
@@ -131,26 +130,25 @@ function title() {
  ${primary(resume ? 'resume' : 'new', resume ? '继续游戏' : '开始游戏')}
  <div class="links">${resume ? btn('new', icon('roll') + '新游戏') : ''}${btn('guide', icon('scroll') + '玩法指引')}${btn('book', icon('book') + '总部档案')}</div>
  </div></div>
- <div class="version">V 0.4.0　·　非官方同人</div>`,
+ <div class="version">V 0.5.0　·　非官方同人</div>`,
   )
   apply()
 }
 
-function dossier(i = 0) {
-  route = i
-  const d = files[i]
+function dossier() {
+  const d = files[0]
   sceneTo(
     'dossier',
     `<section class="page casepage">
  <header class="row">${round('title', '返回', 'back')}<span>驭鬼者总部　/　事件档案</span>${round('guide', '玩法指引', 'scroll')}</header>
- <div class="d-tabs">${files.map((item, j) => btn('file' + j, '<b>0' + (j + 1) + '　' + item.title + '</b><small>' + item.waves + '</small>', j === i ? 'current' : '')).join('')}</div>
+ <ol class="case-route" aria-label="调查顺序">${files.map((item, j) => `<li><span>0${j + 1}</span><b>${item.title}</b><small>${item.waves}</small></li>`).join('')}</ol>
  <article class="filecard">
  <div class="filemeta"><span>${d.number}</span><span>${d.time}</span></div>
  <h2>${d.place}</h2>
  ${d.brief.map((line) => '<p>' + line + '</p>').join('')}
  <aside><b>行动指令</b>${d.order}</aside>
  </article>
- <div class="casefoot"><small>${i ? '直接从第六波出发，配发成套拼图及补给' : '第五波后可返回总部，或携带装备继续调查'}</small>
+ <div class="casefoot"><small>每局从旧街开始。第五波关押借声鬼后可追查公交。</small>
  ${primary('select', '选择驭鬼者')}</div></section>`,
   )
   audio.sound('phone')
@@ -159,11 +157,11 @@ function select() {
   sceneTo(
     'select',
     `<section class="choose page">
- <div class="row">${round('file' + route, '返回', 'back')}${decor('驭鬼者档案')}${round('guide', '玩法指引', 'scroll')}</div>
+ <div class="row">${round('files', '返回', 'back')}${decor('驭鬼者档案')}${round('guide', '玩法指引', 'scroll')}</div>
  <div class="agent">
  <div class="roles">${heroes.map((h, i) => btn('role' + i, portrait(i + 9) + '<b>' + h.name + '</b>', 'role')).join('')}</div>
  <div class="agent-art" id="preview"></div></div>
- <div id="roleinfo"></div>${primary('start', files[route].start)}</section>`,
+ <div id="roleinfo"></div>${primary('start', '进入旧街')}</section>`,
   )
   role(selection)
 }
@@ -205,7 +203,7 @@ function back() {
     return
   }
   if (scene === 'play') pause()
-  else if (scene === 'select') dossier(route)
+  else if (scene === 'select') dossier()
   else if (scene === 'dossier' || scene === 'result') title()
 }
 function options() {
@@ -238,23 +236,26 @@ function guide() {
     `
  <h3>一 · 调查大昌市</h3><p>拖动${settings.swap ? '右' : '左'}侧屏幕移动，自动攻击最近敌人。共两章十波。普通波撑到倒计时结束，收集黄金购买补给。每次休整降低 16 点复苏，受伤后可付费治疗。第五波限时 75 秒，关押借声鬼后回满生命，可带着构筑继续调查或提前结案。</p>
  <h3>击溃升级</h3><p>战斗满 18 秒且击溃 24 只鬼奴后首次升级。之后每级多需 20 只，最多 180 只。两次选卡至少间隔 30 秒，以后每级再多 3 秒，最长 48 秒。超额击溃与等待时间跨波保留。战斗暂停时从三项中免费选一项，每波可以免费换一批。达到 3 级后，下一次升级会出现本角色的专属能力。集齐两项指定能力，后续升级可选融合技。键盘可按 1、2、3 选择。</p>
- <h3>属性成长</h3><p>战斗越久，鬼奴的生命、移速和伤害越高。八项基础强化也会逐渐增强，已选的每层都能成长。箭头左侧为当前每层效果，右侧为上限。战斗满 400 秒达到上限，直接进入第二章从一半强度开始。暂停、选卡和休整时不计时。</p>
+ <h3>属性成长</h3><p>战斗越久，鬼奴的生命、移速和伤害越高。八项基础强化也会逐渐增强，已选的每层都能成长。箭头左侧为当前每层效果，右侧为上限。战斗满 400 秒达到上限。暂停、选卡和休整时不计时。</p>
  <h3>总部补给</h3><p>急救包一次恢复 40 生命，同场再次治疗多花 20 金。护身符每次提供下一波 1 层护盾，每场限购 2 次。商品价格随波次上涨，锁定可保留商品，不能锁定价格。点商品查看详情，刷新只更换未锁定商品。第三波起可能出现红框禁物，每种本局限购一次，红字是代价。</p>
- <h3>二 · 瞬身与技能</h3><p>沿移动方向瞬身，短暂无敌。贴近敌人或在红圈爆发前瞬身可触发反击，返还部分冷却。技能会增加 11 点复苏。听到第三次叩门，立刻离开红圈！</p>
+ <h3>二 · 瞬身与技能</h3><p>沿移动方向瞬身，短暂无敌。贴近敌人或在红圈爆发前瞬身可触发反击，返还部分冷却。施术会使复苏上升 11 点，拼图共鸣可减少涨幅。每个技能结束后至少要等 2 秒才能再次施放。血痕和点名在附近没有目标时不会消耗冷却。听到第三次叩门，立刻离开红圈！</p>
  <h3>三 · 复苏与压制</h3><p>复苏随时间、受伤和施术上涨。30% 起增伤并减速敌人，70% 起伤害 +110%、暴击 +25%，受到的伤害也增加 30%。普攻暴击率超出 100% 的部分转为暴击倍率。复苏达到 100% 将震荡全场、当前生命减半，复苏回到 40%。点按「压制」降低 35 点。接下来 ${calmDuration} 秒无法普攻、施术或让纸人发起齐射，仍能移动和瞬身，场上已有的效果继续生效。</p>
- <h3>四 · 拼图与死机</h3><p>补给时点按「域、攻、影、核」切换装备。成对拼图带来共鸣，第四波起会让厉鬼死机，复苏锁定至 85%，稳定增伤 85%，免受复苏惩罚。失去组合将解除死机。</p>
+ <h3>四 · 拼图与复苏</h3><p>每次补给或刷新有 ${pieceChance * 100}% 概率出现一件拼图，锁定拼图会占用这个名额。与已有拼图配套的部件更稀有。点「域、攻、影、核」换装，收在行囊里的拼图不会触发共鸣。</p>
  <h3>五 · 人皮纸</h3><p>第二波和第七波过后可以选一笔交易。签名后代价立即生效，无法反悔。是否签过字会影响最终的调查报告。</p>
  <h3>六 · 灵异公交</h3><p>第二章响起提示音时，沿青色箭头走入亮圈，留到倒计时结束。成功验票可回复 7 点生命并获得 12 黄金。红色车道出现时上下移动躲避。第十波限时 90 秒，须在这波验票两次，才能彻底压制报站鬼。验票失败会有下一次机会。</p>
  <h3>厉鬼拼图组合</h3>${pairList()}<h3>键盘操作</h3><p>WASD 或方向键移动，空格瞬身，E 施术，Q 压制，Esc 暂停。也可用鼠标拖动。</p>`,
   )
 }
+const resonanceRule = `同时装备一对，复苏增速降低 ${pairSlow[1]}%，两对合计降低 ${pairSlow[2]}%。共鸣只延缓复苏，仍须压制，达到 100% 仍会失控。`
+const resonanceStatus = (r: Run) =>
+  r.resonanceSlow
+    ? r.bond.map((i) => pairs[i]).join(' / ') + ' · 复苏增速 −' + r.resonanceSlow + '%'
+    : '装备成对拼图 · 复苏增速 −' + pairSlow[1] + '%'
 const pairList = () =>
-  pairs
-    .map(
-      (p, i) =>
-        `<p><b>${p.name}</b> · ${pieces[i * 2].name} + ${pieces[i * 2 + 1].name}<br>${p.effect}</p>`,
-    )
-    .join('')
+  '<p>' +
+  resonanceRule +
+  '</p>' +
+  pairs.map((p, i) => `<p><b>${p}</b> · ${pieces[i * 2].name} + ${pieces[i * 2 + 1].name}</p>`).join('')
 function itemEffect(i: number) {
   const item = supplies[i]
   return item.info + (item.penalty ? '<span class="penalty">' + item.penalty + '</span>' : '')
@@ -262,7 +263,7 @@ function itemEffect(i: number) {
 const details = (i: number) =>
   `<div class="detail-title">${badge(i)}<h3>${pieces[i].name}</h3></div>` +
   pieces[i].effects.map((s, k) => `<p><b>${slots[k]}</b>　${s}</p>`).join('') +
-  `<p class="bond">${pieces[i ^ 1].name} ＋ ${pieces[i].name} · ${pairs[i >> 1].name}<br>${pairs[i >> 1].effect}</p>`
+  `<p class="bond">${pieces[i ^ 1].name} ＋ ${pieces[i].name} · ${pairs[i >> 1]}<br>${resonanceRule}</p>`
 function book(tab = 0) {
   const body = [
     '<h3>第七通来电</h3><p>《神秘复苏》世界观下的非官方同人支线。永安里事件、现场人员与行动记录均为本作虚构。</p>' +
@@ -435,7 +436,7 @@ async function start(battle?: ReturnType<World['snapshot']>) {
             ? '第三声敲门 · 离开红圈'
             : run.wave === 6
               ? '车灯亮起时，请在青圈内等候'
-              : (run.locked ? '厉鬼死机 · ' : '') + waves[run.wave - 1],
+              : waves[run.wave - 1],
       2.8,
     )
   audio.sound('bell')
@@ -459,8 +460,8 @@ function hud() {
   el('hp').style.width = (100 * r.hp) / r.max + '%'
   el('hpVal').textContent = Math.ceil(r.hp) + ' / ' + r.max
   el('rev').style.width = r.rev + '%'
-  el('rev').style.backgroundColor = r.locked ? '#b48b37' : r.rev >= 70 ? '#cd331b' : '#316f8c'
-  el('revVal').textContent = (r.locked ? '死机 ' : '复苏 ') + Math.floor(r.rev) + '%'
+  el('rev').style.backgroundColor = r.rev >= 70 ? '#cd331b' : '#316f8c'
+  el('revVal').textContent = '复苏 ' + Math.floor(r.rev) + '%' + (r.resonanceSlow ? ' ↓' : '')
   el('shields').textContent = w.shields ? '护盾 × ' + w.shields : ''
   if (w.boss) el('boss').style.width = (100 * Math.max(0, w.boss.hp)) / w.boss.max + '%'
   if (r.wave === 10) el('check').textContent = '验票 ' + Math.min(2, w.tickets) + '/2'
@@ -475,7 +476,7 @@ function hud() {
           ? '右侧技能可点按 · 瞬身躲开红圈'.replace('右', settings.swap ? '左' : '右')
           : r.wave === 1 && r.level === 1 && w.time >= 7 && w.time < 10
             ? '击溃 24 只 · 满 18 秒选卡'
-            : r.rev >= 90 && !r.locked
+            : r.rev >= 90
               ? '即将失控 · 可压制'
               : ''
   for (const k of ['dash', 'skill', 'calm'] as const) {
@@ -492,10 +493,6 @@ function hud() {
           ? cd.toFixed(1)
           : '' + Math.ceil(cd)
         : ''
-    if (k === 'calm' && r.locked) {
-      b.classList.add('locked')
-      b.querySelector('span')!.textContent = '死机'
-    }
   }
 }
 function pause() {
@@ -514,6 +511,7 @@ function inventory() {
     'build',
     '当前构筑',
     `<h3>${r.base.name} · ${r.base.role}　Lv.${r.level}</h3><p>生命 ${Math.ceil(r.hp)} / ${r.max}　护甲 ${r.armor}　移速 ${Math.floor(r.speed)}<br>基础攻击 ${Math.round(r.attack)}　攻速 ${(1 / r.interval).toFixed(1)} 次 / 秒　基础暴击 ${Math.round(r.crit * 100)}%<br>鬼域半径 ${r.radius}　强化成长 ${Math.floor(r.pressure * 100)}%<br>升级进度 ${r.progress} / ${r.need}　${r.wait ? '还需 ' + Math.ceil(r.wait) + ' 秒' : '时间已满足'}${r.items[15] ? '　存金增伤 ' + Math.round(r.savings * 100) + '%' : ''}</p>` +
+      `<h3>${r.base.skill} · 基础冷却 ${r.base.cd} 秒</h3><p>${r.base.ability}</p>` +
       '<h3>本局升级</h3>' +
       (talentIds
         .filter((k) => r.skills[k])
@@ -529,7 +527,8 @@ function inventory() {
             `<p><b>${slotFull[j]} · ${pieces[id]?.name ?? '空'}</b><br>${pieces[id]?.effects[j] ?? '补给时点按槽位装配'}</p>`,
         )
         .join('') +
-      r.bond.map((i) => `<p class="bond">${pairs[i].name} · ${pairs[i].effect}</p>`).join('') +
+      (r.resonanceSlow ? `<p class="bond">${resonanceStatus(r)}</p>` : '') +
+      `<p>当前复苏 ${Math.floor(r.rev)}%　实际增速为基础的 ${Math.round(r.revivalRate * 1000) / 10}%</p>` +
       (r.signed.length
         ? '<h3>人皮纸交易</h3>' +
           r.signed.map((i) => '<p>' + bargains[i].gain + ' · ' + bargains[i].cost + '</p>').join('')
@@ -558,7 +557,7 @@ function handover() {
   dialog(
     'handover',
     '借声鬼已关押',
-    `<p>${notes[4]}</p><h3>${d.title}　${d.time}</h3><p>${d.brief[1]}${d.brief[2]}</p>
+    `<p>${notes[4]}</p><h3>${d.title}　${d.time}</h3><p>${d.brief.join('')}</p>
  <p>${d.order}</p><p class="note">继续行动将保留本局装备，并回满生命。</p>${primary('transfer', '追查公交')}${btn('short', '返回总部 · 五波结案', 'plain')}`,
   )
 }
@@ -571,7 +570,7 @@ function shop() {
         data = part ? pieces[id] : supplies[id - partCount]
       const sub = part
         ? r.has(id ^ 1)
-          ? '可共鸣 · ' + pairs[id >> 1].name
+          ? '可共鸣 · ' + pairs[id >> 1]
           : '搭配 ' + pieces[id ^ 1].name
         : itemEffect(id - partCount)
       return `<article class="offer ${supplies[id - partCount]?.penalty ? 'risk' : ''} ${locked ? 'held' : ''} ${sold ? 'sold' : ''}">
@@ -601,7 +600,7 @@ function shop() {
  <div class="offers">${offers}</div>
  <div class="row sub gear-head"><h3>灵异拼图</h3><small>点按槽位装配或换位</small></div>
  <div class="slots">${board}</div>
- <div class="resonance">${r.bond.length ? (r.wave >= 3 ? '下波死机' : '已共鸣') + ' · ' + r.bond.map((i) => pairs[i].name).join(' / ') : '成对装备触发共鸣 · 第四波起厉鬼死机'}</div>
+ <div class="resonance">${resonanceStatus(r)}</div>
  ${primary('next', r.wave === 9 ? '关押报站鬼' : r.wave === 4 ? '关押借声鬼' : '进入第' + chapter[r.wave] + '波')}</section>`,
   )
   if (r.prompt) paper()
@@ -741,7 +740,6 @@ document.addEventListener('click', (e) => {
       )
     else dossier()
   } else if (a === 'files') dossier()
-  else if (a.startsWith('file')) dossier(n)
   else if (a === 'short') finish(true)
   else if (a === 'transfer') {
     run.transfer = false
@@ -755,12 +753,11 @@ document.addEventListener('click', (e) => {
   else if (a.startsWith('role')) role(n)
   else if (a === 'start' || a === 'retry') {
     get('run')
-    run = new Run(selection, route === 1)
+    run = new Run(selection)
     start()
   } else if (a === 'resume') {
     const { battle, ...state } = get('run')
     run = Run.restore(state)
-    route = run.arrival === 6 ? 1 : 0
     selection = run.hero
     if (run.store) shop()
     else start(battle)
@@ -786,7 +783,7 @@ document.addEventListener('click', (e) => {
       shop()
       toast(
         run.bond.length > oldBond
-          ? '共鸣达成 · ' + pairs[id >> 1].name
+          ? '共鸣达成 · ' + pairs[id >> 1]
           : id >= partCount
             ? '已购入' + supplies[id - partCount].name
             : run.has(id)

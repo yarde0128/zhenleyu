@@ -12,11 +12,11 @@ for (const role of [0, 1]) {
   r.earn(125)
   r.shop()
   const id = r.base.gear + 1
-  assert.equal(r.offers[0].id, id)
+  r.offers[0] = { id, locked: false, sold: false }
   assert(r.buy(0))
   assert(!r.buy(0))
   assert(r.pair(role))
-  assert(!r.locked)
+  assert.equal(r.resonanceSlow, 30)
   assert.equal(r.gold, 67)
   const old = r.offers[1]
   old.locked = true
@@ -26,15 +26,60 @@ for (const role of [0, 1]) {
   r.swap(2, id)
   assert.equal(r.gear[2], id)
   assert.equal(r.gear.filter((i) => i >= 0).length, 2)
-  const loaded = Object.assign(new Run(), JSON.parse(JSON.stringify(r)))
+  const loaded = Run.restore(JSON.parse(JSON.stringify(r)))
   assert(loaded.pair(role))
   assert.equal(loaded.gold, 55)
   loaded.wave = 4
+  loaded.rev = 20
   const w = new World(loaded)
-  assert.equal(loaded.rev, 85)
+  assert.equal(loaded.rev, 20)
   w.revive(70)
+  assert.equal(loaded.rev, 69)
   w.action('calm')
-  assert.equal(loaded.rev, 85)
+  assert.equal(loaded.rev, 34)
+  loaded.rev = 99
+  w.revive(2)
+  assert.equal(loaded.rev, 40)
+  assert.equal(loaded.hp, loaded.max / 2)
+}
+// The first restock uses the same rare equipment pool as every later one.
+{
+  const r = new Run()
+  let pieces = 0,
+    matched = 0
+  for (let i = 0; i < 20000; i++) {
+    r.roll()
+    const ids = r.offers.map((o) => o.id)
+    assert.equal(new Set(ids).size, 4)
+    const rare = ids.filter((id) => id < partCount)
+    assert(rare.length <= 1 && !ids.includes(0))
+    pieces += rare.length
+    if (rare.includes(1)) matched++
+  }
+  assert(pieces > 6600 && pieces < 7400)
+  assert(matched > 40 && matched < 140)
+  const held = { id: 6, sold: false, locked: true }
+  r.offers[2] = held
+  for (let i = 0; i < 200; i++) {
+    r.roll()
+    assert.equal(r.offers[2], held)
+    assert.equal(r.offers.filter((o) => o.id < partCount).length, 1)
+  }
+}
+for (let i = 0; i < 6; i++) {
+  const r = new Run()
+  const [a, b, c, d] = [2 * i, 2 * i + 1, (2 * i + 2) % 12, (2 * i + 3) % 12]
+  r.owned = [a, b, c, d]
+  r.gear = [a, c, -1, -1]
+  assert.equal(r.revivalRate, 1)
+  r.swap(2, b)
+  assert.equal(r.revivalRate, 0.7)
+  r.swap(3, d)
+  assert.equal(r.resonanceSlow, 50)
+  assert.equal(r.revivalRate, d === 3 ? 0.275 : 0.5)
+  r.gear = [a, b, -1, -1]
+  r.swap(1, c)
+  assert.equal(r.revivalRate, 1)
 }
 {
   const r = new Run(),
@@ -95,7 +140,7 @@ for (let slot = 0; slot < 4; slot++)
   delete r.version
   r.offers = [5, 6, 11, 14].map((id) => ({ id, locked: true, sold: false }))
   const restored = Run.restore(JSON.parse(JSON.stringify(r)))
-  assert.equal(restored.version, 4)
+  assert.equal(restored.version, 5)
   assert.deepEqual(restored.decisions, [-1])
   assert.deepEqual(
     restored.offers.map((o) => o.id),
@@ -123,8 +168,32 @@ for (let slot = 0; slot < 4; slot++)
   assert(!r.accept(2))
 }
 {
-  const r = new Run(3, true)
-  assert(r.pair(4) && r.locked && r.arrival === 6)
+  const r = Run.restore({
+    ...new Run(3),
+    version: 4,
+    wave: 6,
+    arrival: 6,
+    decisions: [-1],
+    gear: [9, 8, -1, -1],
+    owned: [8, 9],
+    items: [0, 3, 2, 1, 1, 1, 0, 0, 1],
+    rev: 85,
+  })
+  assert(r.pair(4) && r.arrival === 6 && r.version === 5)
+  const resumed = new World(r)
+  resumed.restore({
+    ...resumed.snapshot(),
+    freeze: 4,
+    reserve: 7,
+    aftershock: 2,
+    text: '旧提示',
+    messageTime: 1,
+  })
+  assert(!('freeze' in resumed.snapshot()) && resumed.messageTime === 0)
+  resumed.revive(10)
+  assert.equal(r.rev, 92)
+  resumed.action('calm')
+  assert.equal(r.rev, 57)
   r.wave = 7
   r.shop()
   r.hp = 1
@@ -133,12 +202,14 @@ for (let slot = 0; slot < 4; slot++)
   r.next()
   const w = new World(r)
   assert.equal(w.shields, 4)
-  assert.equal(w.friends, 4)
+  assert.equal(w.friends, 2)
+  w.enemies[0].born = 0
   w.action('skill')
-  assert.equal(w.friends, 7)
+  assert.equal(w.friends, 2)
+  assert.equal(w.pursuit.id, w.enemies[0].id)
 }
 {
-  const r = new Run(0, true)
+  const r = new Run(0)
   r.wave = 10
   const w = new World(r)
   const ticket = (x) => {
@@ -261,7 +332,7 @@ for (const recipe of recipes) {
   assert(!r.service('ward') && !r.service('heal') && !r.buy(0) && !r.refresh())
   assert.equal(r.hp, 1)
   const old = Run.restore({ ...r, version: 2, items: [0, 3, 2, 1, 1, 1, 0, 0, 1], kills: 300 })
-  assert.equal(old.version, 4)
+  assert.equal(old.version, 5)
   assert.equal(old.items.length, supplies.length)
   assert.equal(old.items[2], 2)
   assert(!old.ready)
@@ -313,15 +384,13 @@ for (const hero of [0, 1, 2, 3]) {
 }
 for (const role of [0, 1, 2, 3]) {
   const r = new Run(role)
-  r.shop()
-  assert.equal(r.offers[0].id, r.base.gear + 1)
-
-  const wins = Array.from({ length: 5 }, (_, i) => play(role, i % 2 ? 0.65 : 1))
+  assert.equal(r.wave, 1)
+  assert.equal(r.arrival, 1)
+  assert.equal(r.gold, 0)
+  assert.deepEqual(r.owned, [r.base.gear])
+  const wins = Array.from({ length: 10 }, (_, i) => play(role, i % 2 ? 0.65 : 1))
   console.log('Hero', role, 'consecutive waves survived per attempt:', wins)
   assert(wins.includes(10))
-  const short = Array.from({ length: 2 }, () => play(role, 1, false, true))
-  console.log('Direct to chapter 2:', short)
-  assert(short.includes(5))
 }
 
 // All four special shop trade-offs are shown only from wave three, and can only be bought once.
@@ -449,7 +518,7 @@ for (const role of [0, 1, 2, 3]) {
   assert.equal(r.hp, r.max - 7)
   assert.equal(talentInfo('force', r.bonuses), '伤害 +12% → 18%')
   assert(w.spawn(mob.kind).max > mob.max && mob.max === 31)
-  const direct = new Run(2, true)
+  const direct = Run.restore({ ...new Run(2), version: 4, wave: 6, arrival: 6 })
   assert.deepEqual(direct.bonuses, r.bonuses)
   assert.equal(direct.elapsed, 0)
   const middle = stats()
@@ -461,22 +530,160 @@ for (const role of [0, 1, 2, 3]) {
   r.advance(100)
   assert.deepEqual(stats(), late)
 }
+// The terminal can be cleared by a counter at the exact instant the red lane lands.
+{
+  const r = new Run()
+  r.wave = 10
+  r.skills.counter = 1
+  const w = new World(r)
+  w.tickets = 2
+  w.boss.hp = 1
+  w.boss.y = w.p.y - 60
+  w.lane = { y: w.p.y, left: 0.001 }
+  w.step(1 / 60, 0, 0)
+  assert(w.closing > 0 && !w.lane)
+}
+// Skills never grant invulnerability. A failed aimed cast spends nothing.
 for (let role = 0; role < 4; role++) {
   const r = new Run(role)
-  r.skills = { chime: 1, wildfire: 1 }
   const w = new World(r)
+  if (role === 0 || role === 3) {
+    w.action('skill')
+    assert.equal(w.cd.skill, 0)
+    assert.equal(r.rev, 0)
+  }
+  for (const e of w.enemies) e.born = 0
   w.action('skill')
   assert.equal(w.cd.skill, [10, 11, 13, 12][role])
-  if (role === 0) assert.equal(w.iframes, 0.5)
-  if (role === 1)
-    assert.deepEqual(
-      w.fields.filter((f) => f.kind === 'ritual').map((f) => f.t),
-      [6, 6],
-    )
-  if (role === 2) assert(w.freeze === 4 && w.aftershock === 4)
-  if (role === 3) assert.equal(w.reserve, 7)
+  assert.equal(w.iframes, 0)
   w.action('skill')
   assert.equal(r.rev, 11)
+  const resume = new World(r)
+  resume.restore(JSON.parse(JSON.stringify(w.snapshot())))
+  for (const k of ['scar', 'clock', 'fields', 'pursuit']) assert.deepEqual(resume[k], w[k])
+  resume.take(12, 'test')
+  assert(r.hp < r.max)
+  r.gear[3] = 6
+  r.items[18] = 1
+  r.skills.insight = 3
+  assert(w.skillMax >= r.base.duration + 2)
+}
+function arena(role) {
+  const w = new World(new Run(role))
+  w.enemies = []
+  w.attackCD = w.spawnCD = w.paperCD = w.pulse = 50
+  const add = (x, y, hp = 1000, elite = false) =>
+    Object.assign(w.spawn(0, { x, y }, elite), { born: 0, hp })
+  const step = (n) => {
+    for (let i = 0; i < n; i++) w.step(1 / 60, 0, 0)
+  }
+  return { w, add, step }
+}
+{
+  const { w, add, step } = arena(0)
+  const near = add(90, 0),
+    far = add(200, 0),
+    side = add(180, 84),
+    behind = add(-150, 0)
+  w.run.skills.blood = 1
+  w.action('skill')
+  assert.equal(near.hp, 1000 - w.damage * 5)
+  assert.equal(far.hp, near.hp)
+  assert.equal(side.hp, 1000)
+  w.p.y = 120
+  step(38)
+  assert(w.scar)
+  step(1)
+  assert(!w.scar)
+  assert.equal(far.hp, 1000 - w.damage * 8)
+  assert.equal(side.hp, 1000 - w.damage * 3)
+  assert.equal(behind.hp, 1000)
+}
+{
+  const { w, add, step } = arena(1)
+  const normal = add(130, 0),
+    elite = add(130, 70, 1000, true)
+  w.run.skills.wildfire = 1
+  w.action('skill')
+  const lamp = w.fields[0]
+  assert.equal(lamp.t, 6)
+  w.p.x = 270
+  step(1)
+  assert(normal.x < 130 && elite.x > 130)
+  lamp.t = 3.4
+  const x = normal.x
+  step(1)
+  assert(normal.x > x)
+  lamp.t = 0.001
+  step(1)
+  assert(normal.hp < 1000 && w.fields.length === 0)
+}
+{
+  const { w, add, step } = arena(2)
+  const inner = add(160, 0),
+    outer = add(280, 0)
+  w.run.skills.chime = 1
+  w.action('skill')
+  assert.equal(w.clock.left, 4)
+  const x = inner.x
+  step(1)
+  assert(x > inner.x && x - inner.x < (280 - outer.x) * 0.5)
+  assert.equal(outer.hp, 1000)
+  const hp = inner.hp
+  w.clock.left = 0.001
+  step(1)
+  assert(!w.clock && inner.hp < hp && outer.hp === 1000)
+}
+{
+  const { w, add, step } = arena(3)
+  const weak = add(120, 0),
+    strong = add(0, 180, 3000)
+  add(400, 0, 5000)
+  w.action('skill')
+  assert.equal(w.pursuit.id, strong.id)
+  assert.equal(w.shots.length, 2)
+  assert(w.shots.every((s) => s.target === strong))
+  strong.hp = 0
+  step(60)
+  assert.equal(w.pursuit.id, weak.id)
+  w.action('calm')
+  step(60)
+  assert.equal(w.shots.length, 0)
+  step(300)
+  assert(!w.pursuit)
+}
+// A bell field slows hostile shots locally. An active boss is still moving and executing mechanics.
+{
+  const { w, step } = arena(2)
+  w.action('skill')
+  w.shoot({ x: 140, y: 0 }, w.p, 10)
+  w.shoot({ x: 300, y: 0 }, w.p, 10)
+  step(1)
+  assert(Math.abs((140 - w.shots[0].x) / (300 - w.shots[1].x) - 0.4) < 1e-6)
+  const r = new Run(2)
+  r.wave = 10
+  const b = new World(r)
+  b.boss.born = 0
+  b.lane = { left: 0.001, y: b.p.y }
+  const y = b.boss.y
+  b.action('skill')
+  b.step(1 / 60, 0, 0)
+  assert(b.boss.y > y && r.hp < r.max && !b.lane)
+}
+// An express delivery adds exactly one shot to each of the seven volleys.
+{
+  const { w, add, step } = arena(3)
+  add(0, 130, 1e5)
+  w.run.skills.express = 1
+  let letters = 0
+  const shoot = w.shoot.bind(w)
+  w.shoot = (...args) => {
+    letters++
+    shoot(...args)
+  }
+  w.action('skill')
+  step(420)
+  assert.equal(letters, 21)
 }
 // Calm disallows fresh attacks, but not movement or defensive dodges.
 {

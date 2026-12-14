@@ -1,5 +1,14 @@
-import { clamp, dist, World, calmDuration, type Point, type Fx, type Enemy } from './world.ts'
-import { sourceRects, foes, red, ice, cyan, gold, pieces } from './data.ts'
+import {
+  clamp,
+  dist,
+  World,
+  calmDuration,
+  scarLength,
+  type Point,
+  type Fx,
+  type Enemy,
+} from './world.ts'
+import { sourceRects, foes, red, ice, cyan, gold, violet, pieces } from './data.ts'
 import stationUrl from '../assets/terminal.webp'
 import urbanUrl from '../assets/urban.webp'
 import groundUrl from '../assets/ground.webp'
@@ -190,7 +199,7 @@ function enemy(e: Enemy, w: World) {
   shadow(e, s)
   if (e.elite || e === w.boss) light(x, y, 61, red, 0.66)
   if (e.wet > 0) circle(x, y + 5, e.r + 2, ice + 'aa', 2)
-  if (w.freeze > 0 || e.stopped > 0) circle(x, y - 9, s * 0.42, ice + 'aa', 1.4)
+  if (e.stopped > 0) circle(x, y - 9, s * 0.42, ice + 'aa', 1.4)
   if (w.g[0] === 8 && dist(e, w.p) < w.run.radius) circle(x, y + 6, e.r + 4, '#ffb492aa', 1.5)
   sprite(
     e.kind >= 6 ? e.kind + 7 : e.kind + 3,
@@ -202,6 +211,22 @@ function enemy(e: Enemy, w: World) {
     Math.sin(phase * 0.5) * 0.06,
     e.flash > 0,
   )
+  if (w.pursuit?.id === e.id) {
+    // Keep the delivery target visible even behind a crowd.
+    const yy = y - s * 0.85 - 9 + Math.sin(w.time * 6) * 2
+    light(x, yy, 31, violet, 0.8)
+    c.fillStyle = '#371841'
+    c.fillRect(x - 11, yy - 7, 22, 14)
+    c.strokeStyle = '#fbd5ff'
+    c.lineWidth = 1.7
+    c.strokeRect(x - 11, yy - 7, 22, 14)
+    c.beginPath()
+    c.moveTo(x - 11, yy - 7)
+    c.lineTo(x, yy + 1)
+    c.lineTo(x + 11, yy - 7)
+    c.stroke()
+    ray(x, yy + 9, pi / 2, 8, violet, 9)
+  }
   if (e.mark) {
     const yy = y - s * 0.72
     ray(x - 8, yy - 8, pi / 4, 23, red, 4)
@@ -393,11 +418,7 @@ export function draw(w: World, shake: boolean, alpha = 1) {
   c.strokeStyle = '#edc3875c'
   c.lineWidth = 1.3
   c.strokeRect(-524, -524, 1048, 1048)
-  const color = r.locked
-    ? gold
-    : r.rev >= 70
-      ? red
-      : (pieces[w.g[0]]?.color ?? (r.hero ? cyan : '#fdc97b'))
+  const color = r.rev >= 70 ? red : (pieces[w.g[0]]?.color ?? (r.hero ? cyan : '#fdc97b'))
   circle(p.x, p.y, r.radius, color + '0e')
   sigil(p.x, p.y, r.radius, t * 0.15, color + '74')
   for (const f of w.fields) {
@@ -412,6 +433,29 @@ export function draw(w: World, shake: boolean, alpha = 1) {
       const ink = kind === 'water' ? ice : cyan
       light(x, y, r * 1.4, ink, 0.28)
       sigil(x, y, r, -t * 0.7, ink + 'a9')
+      if (kind === 'ritual') {
+        const lure = f.full - f.t < 2.5
+        const h = y - 21 + Math.sin(t * 4) * 3
+        c.save()
+        c.translate(x, h)
+        light(0, 0, lure ? 68 : 41, cyan, 0.82)
+        c.fillStyle = '#11393b'
+        c.strokeStyle = lure ? '#fff2ce' : cyan
+        c.lineWidth = 1.8
+        c.beginPath()
+        c.roundRect(-10, -14, 20, 28, 7)
+        c.fill()
+        c.stroke()
+        for (const sign of [-1, 1]) c.fillRect(-7, sign * 16 - 2, 14, 4)
+        ray(0, 7, -pi / 2, 18, cyan, 12)
+        ray(0, 6, -pi / 2, 11, '#f5ffe7', 5)
+        ray(0, 18, pi / 2, 12, cyan, 4)
+        c.restore()
+        if (lure) {
+          const pulse = 1 - ((f.full - f.t) % 0.85) / 0.85
+          circle(x, y, 116 + pulse * 114, '#95ffdd88', 1.5)
+        }
+      }
       for (let i = 0; i < 14; i++) {
         const u = (t + i * 0.723) % 1
         ray(
@@ -425,12 +469,40 @@ export function draw(w: World, shake: boolean, alpha = 1) {
       }
     }
   }
-  if (w.freeze > 0) {
-    c.fillStyle = '#9ac2ff20'
-    c.fillRect(x0, y0, width, height)
-    sigil(p.x, p.y, 190, 0, ice + '91')
-    ray(p.x, p.y, -pi / 2, 182, ice, 3)
-    ray(p.x, p.y, -pi / 5, 136, ice, 4)
+  if (w.scar) {
+    const { x, y, a, width, left } = w.scar
+    c.save()
+    c.translate(x, y)
+    c.rotate(a)
+    const sweep = 1 - left / r.base.duration
+    c.fillStyle = '#cc33242e'
+    c.fillRect(0, -width, scarLength, width * 2)
+    for (const sign of [-1, 1]) {
+      ray(0, sign * width, 0, scarLength, '#ffb599', 2.3)
+      ray(scarLength, sign * width * (1 - sweep), pi, scarLength, red, 3.5)
+    }
+    ray(0, 0, 0, scarLength, '#ffded4', 2)
+    c.restore()
+  }
+  if (w.clock) {
+    const { x, y, r: radius, left } = w.clock
+    const hand = -pi / 2 + tau * (1 - left / r.base.duration)
+    circle(x, y, radius, '#c79a351c')
+    sigil(x, y, radius, 0, gold + 'bc')
+    for (let j = 0; j < 12; j++) {
+      const a = (tau * j) / 12
+      ray(
+        x + Math.cos(a) * (radius - 13),
+        y + Math.sin(a) * (radius - 13),
+        a + pi,
+        j % 3 ? 12 : 22,
+        gold,
+        j % 3 ? 3 : 6,
+      )
+    }
+    ray(x, y, hand, radius - 21, gold, 4)
+    ray(x, y, hand / 12 - pi / 3, radius / 2, '#fff1c3', 6)
+    circle(x, y, 6, gold)
   }
   if (w.lane) {
     const ly = w.lane.y
@@ -649,10 +721,7 @@ export function draw(w: World, shake: boolean, alpha = 1) {
     Math.hypot(width, height) * 0.56,
   )
   vignette.addColorStop(0, '#00000000')
-  vignette.addColorStop(
-    1,
-    w.hurt > 0 ? '#ae0d0de3' : r.locked ? '#66360975' : r.rev >= 70 ? '#99060c99' : '#020511c2',
-  )
+  vignette.addColorStop(1, w.hurt > 0 ? '#ae0d0de3' : r.rev >= 70 ? '#99060c99' : '#020511c2')
   c.fillStyle = vignette
   c.fillRect(x0, y0, width, height)
   c.lineWidth = 0.75

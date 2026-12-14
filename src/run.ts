@@ -1,9 +1,12 @@
 import { growth, type Skills, type Talent } from './talents.ts'
 import { heroes, supplies, partCount, pairs } from './data.ts'
+export const pieceChance = 0.35
+const matchWeight = 0.125
+export const pairSlow = [0, 30, 50] as const
 export type Offer = { id: number; locked: boolean; sold: boolean }
 export class Run {
   transfer = false
-  version = 4
+  version = 5
   skills: Skills = {}
   level = 1
   progress = 0
@@ -30,7 +33,7 @@ export class Run {
     this.skills[k] = this.rank(k) + 1
     if (k === 'heart') this.heal(this.bonuses.heart)
   }
-  // Direct chapter two starts at midgame strength without adding time to the report.
+  // Only legacy saves made via the old chapter shortcut have a midgame offset.
   get pressure() {
     return Math.min(1, (this.elapsed + (this.arrival === 6 ? 200 : 0)) / 400)
   }
@@ -103,9 +106,9 @@ export class Run {
       const oldNeed = Math.min(90, 12 + (r.level - 1) * 10)
       r.progress = Math.floor((r.progress * r.need) / oldNeed)
       if (r.progress >= r.need) r.nextPickAt = r.elapsed
-      r.hp = Math.min(r.hp, r.max)
     }
-    r.version = 4
+    r.hp = Math.min(r.hp, r.max)
+    r.version = 5
     return r
   }
   hero = 0
@@ -123,20 +126,11 @@ export class Run {
   owned: number[] = []
   gear = [-1, -1, -1, -1]
   items = supplies.map(() => 0)
-  constructor(role = 0, second = false) {
+  constructor(role = 0) {
     this.hero = role
     this.hp = this.base.hp
     this.owned = [this.base.gear]
     this.gear[role === 0 || role === 3 ? 1 : 0] = this.base.gear
-    if (second) {
-      this.arrival = this.wave = 6
-      this.decisions = [-1]
-      this.owned.push(this.base.gear + 1)
-      this.gear[this.gear.indexOf(-1)] = this.base.gear + 1
-      this.items.splice(0, 9, 0, 3, 2, 1, 1, 1, 0, 0, 1)
-      this.hp = this.max
-      this.gold = 65
-    }
   }
   get base() {
     return heroes[this.hero]
@@ -196,8 +190,14 @@ export class Run {
   get bond() {
     return pairs.map((_, i) => i).filter((i) => this.pair(i))
   }
-  get locked() {
-    return this.wave >= 4 && pairs.some((_, i) => this.pair(i))
+  get resonanceSlow() {
+    // Count each equipped pair once. A piece in the inventory alone has no effect.
+    let count = 0
+    for (const id of this.gear) if (id >= 0 && id % 2 === 0 && this.has(id + 1)) count++
+    return pairSlow[count]
+  }
+  get revivalRate() {
+    return (1 - this.resonanceSlow / 100) * (this.gear[3] === 3 ? 0.55 : 1)
   }
   heal(h: number) {
     this.hp = Math.min(this.max, this.hp + h)
@@ -233,23 +233,23 @@ export class Run {
       other = pool(supplies.length - 1, partCount + 1).filter(
         (id) => !supplies[id - partCount].penalty || (this.wave >= 3 && !this.items[id - partCount]),
       )
-    // Most visits include the counterpart of a collected piece.
-    if (this.wave > 1 && Math.random() < 0.75) {
-      const j = parts.findIndex((x) => this.owned.includes(x ^ 1))
-      if (j > 0) parts.unshift(parts.splice(j, 1)[0])
+    // One chance per restock. A held piece already occupies the rare slot.
+    const slot = list.indexOf(null)
+    if (
+      slot >= 0 &&
+      parts.length &&
+      !list.some((o) => o && o.id < partCount) &&
+      Math.random() < pieceChance
+    ) {
+      const weight = (id: number) => (this.owned.includes(id ^ 1) ? matchWeight : 1)
+      let draw = Math.random() * parts.reduce((sum, id) => sum + weight(id), 0)
+      const id = parts.find((id) => (draw -= weight(id)) < 0) ?? parts[parts.length - 1]
+      list[slot] = { id, locked: false, sold: false }
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < list.length; i++) {
       if (list[i]) continue
-      const use = i < 2 && parts.length ? parts : other
-      // One reachable resonance on the first visit, even on an unlucky run.
-      const pair = parts.indexOf(this.base.gear + 1)
-      const pos =
-        this.wave === 1 && this.rerolls === 0 && i === 0 && pair >= 0
-          ? pair
-          : use === parts && this.owned.includes(parts[0] ^ 1)
-            ? 0
-            : Math.floor(Math.random() * use.length)
-      list[i] = { id: use.splice(pos, 1)[0], locked: false, sold: false }
+      const pos = Math.floor(Math.random() * other.length)
+      list[i] = { id: other.splice(pos, 1)[0], locked: false, sold: false }
     }
     this.offers = list as Offer[]
   }
